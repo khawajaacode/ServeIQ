@@ -32,7 +32,7 @@ export async function POST(req: Request) {
 		const session = await requireAdminSession();
 		const { username, password } = parseCredentials(await req.json(), true);
 		await connectDB();
-		if (await Kitchens.exists({ username })) throw { message: "That kitchen username is already in use", status: 409 };
+		if (await Kitchens.exists({ restaurantID: session.username, username })) throw { message: "That kitchen username is already in use", status: 409 };
 		const kitchen = await new Kitchens({ password, restaurantID: session.username, username }).save();
 		return NextResponse.json({ _id: kitchen._id, restaurantID: kitchen.restaurantID, username: kitchen.username }, { status: 201 });
 	} catch (err) {
@@ -50,7 +50,7 @@ export async function PATCH(req: Request) {
 		await connectDB();
 		const kitchen = await Kitchens.findOne({ _id: body.id, restaurantID: session.username });
 		if (!kitchen) throw { message: "Kitchen login not found", status: 404 };
-		if (username && (await Kitchens.exists({ _id: { $ne: kitchen._id }, username }))) throw { message: "That kitchen username is already in use", status: 409 };
+		if (username && (await Kitchens.exists({ _id: { $ne: kitchen._id }, restaurantID: session.username, username }))) throw { message: "That kitchen username is already in use", status: 409 };
 		if (username) kitchen.username = username;
 		if (password) kitchen.password = password;
 		await kitchen.save();

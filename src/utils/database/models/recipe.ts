@@ -11,6 +11,7 @@ const RecipeSchema = new mongoose.Schema<TRecipe>(
 );
 
 RecipeSchema.index({ ingredientID: 1, menuItemID: 1 }, { unique: true });
+RecipeSchema.index({ restaurantID: 1, menuItemID: 1 });
 
 export const Recipes = mongoose.models?.recipes ?? mongoose.model<TRecipe>("recipes", RecipeSchema);
 export type TRecipe = HydratedDocument<{

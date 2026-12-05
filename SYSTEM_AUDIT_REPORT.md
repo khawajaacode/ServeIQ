@@ -13,14 +13,13 @@ ServeIQ is a **functional but not production-ready** Next.js 16 multi-tenant res
 
 Biggest risks, in order:
 1. **Customer login has no secret** — a phone number alone impersonates any customer (`authHelper.ts:55–105`). The UI's "OTP" step is a label with no OTP (`UserLogin.tsx:84–102`). Severity: critical.
-2. **No database indexes are ever created** (`connect.ts:16` + no `createIndex`/`syncIndexes` repo-wide) — every `unique: true` is inert, so the tenant-identity and uniqueness model is not actually enforced.
-3. **Multi-tenancy is application-only and leaky** — global customer phone, global menu names, global kitchen usernames, an unchecked cross-tenant recipe write (`inventory/route.ts:30–41`), and a cross-tenant AI menu read (`chat/route.ts:27–30`).
-4. **Stock handling can drift** — session-less compensation (`inventory.ts:48`), events published before commit (`order/place/route.ts:53,63,67–69`), and a regex-based non-transactional fallback (`order/place/route.ts:70–73`).
-5. **`restore-demo.mjs` is destructive** — deletes 10 collections then restores only 5 (`restore-demo.mjs:25–27` vs `:34–66`).
-6. **Test suite is shallow and partly broken** — 8 test files, ~8% of modules directly touched; `vitest.config.ts` was git-ignored and untracked; `test:ui` and `test:debug` scripts were invalid.
-7. **Finance page crashes on any API error** and key metrics are arithmetically incomplete (`Finance.tsx:84,121,162,177`; `finance/route.ts:30,59,66`).
+2. **Multi-tenancy is application-only and leaky** — global customer phone, an unchecked cross-tenant recipe write (`inventory/route.ts:30–41`), and a cross-tenant AI menu read (`chat/route.ts:27–30`).
+3. **Stock handling can drift** — session-less compensation (`inventory.ts:48`), events published before commit (`order/place/route.ts:53,63,67–69`), and a regex-based non-transactional fallback (`order/place/route.ts:70–73`).
+4. **`restore-demo.mjs` is destructive** — deletes 10 collections then restores only 5 (`restore-demo.mjs:25–27` vs `:34–66`).
+5. **Test suite is shallow and partly broken** — 9 test files, ~9% of modules directly touched; `vitest.config.ts` was git-ignored and untracked; `test:ui` and `test:debug` scripts were invalid.
+6. **Finance page crashes on any API error** and key metrics are arithmetically incomplete (`Finance.tsx:84,121,162,177`; `finance/route.ts:30,59,66`).
 
-**Exact next steps:** (1) fix customer authentication + index creation + cross-tenant checks (P0); (2) add server-side dashboard guard, `fetcher` error handling, and stock-transaction correctness (P1); (3) repair the test harness with path aliases and DB-backed tests before refactoring anything else; (4) only then add missing CRUD and payment/OTP features.
+**Exact next steps:** (1) fix customer authentication + cross-tenant checks (P0); (2) add server-side dashboard guard, `fetcher` error handling, and stock-transaction correctness (P1); (3) repair the test harness with path aliases and DB-backed tests before refactoring anything else; (4) only then add missing CRUD and payment/OTP features.
 
 ---
 
@@ -53,7 +52,7 @@ Biggest risks, in order:
 | Module / capability | Status | Evidence |
 |---|---|---|
 | DB connection, global singleton, promise dedupe | **Complete** | `connect.ts:18–48` |
-| Index / unique enforcement | **Broken** | `connect.ts:16`; no `createIndex`/`syncIndexes` anywhere |
+| Index / unique enforcement | **Complete** | `connect.ts:2–13,32–47` imports all 12 models and runs `createIndexes()` at startup; tenant-scoped menu/kitchen uniques; `utils/database/__tests__/indexes.test.ts` |
 | 12 Mongoose models with timestamps/hooks | **Partial** | `src/utils/database/models/*.ts`; validation gaps noted below |
 | Customer QR scan + same-site validation | **Partial** | `ScannerClient.tsx:22–45` (no table existence/path check) |
 | Restaurant page, theme injection, SEO metadata, JSON-LD | **Complete** | `[restaurant]/layout.tsx:7–14`, `page.tsx:23–62`, `metadata.ts:18–43` |
@@ -123,11 +122,12 @@ Biggest risks, in order:
 - **Fix:** Add real verification (OTP/SMS or magic link) before issuing a customer JWT; scope `customers` by `restaurantID` with compound unique `(restaurantID, phone)`; remove auto-create-before-validation.
 - **Priority P0** — **Status: Unverified at runtime; verified in code.**
 
-### P0-2 — All unique/index declarations are inert
-- **Evidence:** `connect.ts:15–17` sets `autoIndex: false`; repo-wide grep for `createIndex|createIndexes|syncIndexes|ensureIndexes` returns **zero** hits.
-- **Why:** Unique usernames, emails, menu names, customer phones, table codes, and compound keys are not enforced by the application. Duplicate tenants/credentials can be inserted; tenant filters on unindexed `restaurantID` paths will table-scan.
-- **Fix:** Add an explicit index-sync step at startup or a migration script; add standalone `restaurantID` indexes where compound indexes are name-prefixed (`ingredient.ts:14`, `table.ts:14`, `recipe.ts:13`).
-- **Priority P0** — **Status: Broken.**
+### P0-2 — Unique/index enforcement (fixed)
+- **Original evidence:** `connect.ts:15–17` set `autoIndex: false`; repo-wide grep for `createIndex|createIndexes|syncIndexes|ensureIndexes` returned **zero** hits.
+- **Resolution:** `connect.ts:2–13` imports all 12 models; `:32–47` runs `createIndexes()` once per connection and fails fast on error. Tenant-scoped uniques added for `menus(restaurantID,name)` and `kitchens(restaurantID,username)`, with matching tenant-scoped duplicate checks in `admin/kitchen/route.ts:35,53`. Added `orders(restaurantID,state,createdAt)`, `recipes(restaurantID,menuItemID)`, `tables(restaurantID)`; reordered the `ingredients` unique to `(restaurantID,name)`. `utils/database/__tests__/indexes.test.ts` guards the declarations.
+- **Verification:** 34 tests pass, `tsc --noEmit` clean, `pnpm build` passes.
+- **Residual:** customer phone/email stay global until P0-1; `createIndexes` does not drop legacy indexes on existing DBs (`menus.name_1`, `kitchens.username_1`, old `ingredients` order) — drop them manually after the new indexes build.
+- **Priority P0** — **Status: Complete** (live-DB index build and existing-data cleanliness remain **Unverified**; no MongoDB was run).
 
 ### P0-3 — Cross-tenant AI menu disclosure
 - **Evidence:** `chat/route.ts:19–30` — `restaurantId` comes from request body, validated only as non-empty string; never compared to session tenant; `:32–38` injects that restaurant's full menu into the system prompt.
@@ -202,10 +202,10 @@ Biggest risks, in order:
 - **Priority P1** — **Status: Partial.**
 
 ### P2-1 — Tenant uniqueness collisions
-- **Evidence:** `customer.ts:7–8` (global phone/email), `menu.ts:9` (global name), `kitchen.ts:9` (global username, enforced app-side in `admin/kitchen/route.ts:35,53`); `demo-data.json` already has 3 cross-tenant duplicate menu names, worked around by rename-on-11000 (`restore-demo.mjs:55–59`, `seed.mjs:84`).
-- **Why:** One tenant blocks another's item names and kitchen usernames; 409s leak occupancy across tenants.
-- **Fix:** Compound unique `(restaurantID, name)` / `(restaurantID, username)` / `(restaurantID, phone)`.
-- **Priority P2** — **Status: Partial.**
+- **Evidence:** `customer.ts:7–8` (global phone/email) remains; `menu.ts` and `kitchen.ts` now use compound uniques `(restaurantID, name)` and `(restaurantID, username)`.
+- **Why:** Customer identity still cannot repeat a phone/email across tenants, merging identities across restaurants.
+- **Fix:** Compound unique `(restaurantID, phone)` once P0-1 adds a tenant key to customers.
+- **Priority P2** — **Status: Partial — menu and kitchen fixed; customer phone/email pending P0-1.**
 
 ### P2-2 — Money handling
 - **Evidence:** All amounts are JS `Number` (`expense.ts:7`, `menu.ts:13`, `order.ts:15,21,24,31`, `staff.ts:13`); no currency field; `PKR` hardcoded (`prompt.ts:23`, `MenuCard.tsx:23`, `Finance.tsx:37`); `taxPercent` has no min/max in the schema (`menu.ts:14`) and only `>=0` in the route (`admin/menu/route.ts:23–24`) → >100% accepted; tax rounded per line via `toFixed(2)` (`order/place/route.ts:36`) then multiplied by quantity (`order.ts:41`).
@@ -251,7 +251,7 @@ Biggest risks, in order:
 ## 6. Must-Have Requirements (production blockers)
 
 1. Real customer verification + tenant-scoped customer identity (P0-1).
-2. Explicit index creation and per-tenant compound uniques (P0-2, P2-1).
+2. Explicit index creation — **done** (P0-2); customer tenant identity remains in P0-1.
 3. Session-derived tenant in every endpoint that accepts an ID (P0-3, P0-4).
 4. Correct transaction/compensation/event-ordering for stock and orders (P0-5).
 5. Non-destructive, backed-up demo/seed tooling (P0-6).
@@ -278,9 +278,9 @@ Biggest risks, in order:
 
 ## 8. Testing & Quality
 
-**What exists** (8 files, 32 `it` cases, no `.skip`/`.only`): `common.test.ts` (email/HTML escaping helpers), `admin/routes.test.ts` (tenant scoping, kitchen 403, item toggle/hold/rush/note), `reviews/route.test.ts` (GET scope, 401, cross-tenant 403, validation, upsert args), `admin/kitchen/route.test.ts`, `admin/avatar/route.test.ts`, `admin/profile/route.test.ts`, `order/cancel/route.test.ts`, `order/place/__tests__/stock.test.ts`.
+**What exists** (9 files, 34 `it` cases, no `.skip`/`.only`): `common.test.ts` (email/HTML escaping helpers), `admin/routes.test.ts` (tenant scoping, kitchen 403, item toggle/hold/rush/note), `reviews/route.test.ts` (GET scope, 401, cross-tenant 403, validation, upsert args), `admin/kitchen/route.test.ts`, `admin/avatar/route.test.ts`, `admin/profile/route.test.ts`, `order/cancel/route.test.ts`, `order/place/__tests__/stock.test.ts`, `utils/database/__tests__/indexes.test.ts` (required index declarations).
 
-**Coverage:** ~8 of 26 API route files (≈31%) and ~12 of 146 TS/TSX modules (≈8%) directly touched. No coverage provider configured.
+**Coverage:** ~8 of 26 API route files (≈31%) and ~13 of 147 TS/TSX modules (≈9%) directly touched. No coverage provider configured.
 
 **Critical untested paths:** entire AI stack, realtime bus/SSE, auth providers and JWT callbacks, all SEO generators, contexts, finance math, inventory, menu, staff, order state machine, theme persistence, logout, any DB-backed behavior.
 
@@ -343,7 +343,7 @@ Auth guards: **every** `/api/admin/**` route calls one; `admin/order`, `admin/or
 
 ### P0 — Fix immediately
 1. Add customer OTP/verification and tenant-scoped customer uniqueness (`authHelper.ts:55–105`, `customer.ts:7`).
-2. Create indexes explicitly and add compound tenant-unique keys (`connect.ts:16`).
+2. Create indexes explicitly and add compound tenant-unique keys (`connect.ts:16`). — **Done** (P0-2).
 3. Derive AI `restaurantId` from session; add rate limiting (`chat/route.ts:19–30`).
 4. Validate `menuItemID` ownership in inventory recipe writes (`admin/inventory/route.ts:30–41`).
 5. Fix stock compensation, publish-after-commit, and remove regex transaction fallback (`inventory.ts:48`, `order/place/route.ts:67–73`).
@@ -375,9 +375,9 @@ Auth guards: **every** `/api/admin/**` route calls one; `admin/order`, `admin/or
 
 ## Verified vs Assumptions
 
-**Verified (source):** every `file:line` citation above, 26-endpoint inventory, 12-model schema, 32 test cases, missing icons, git-ignored Vitest config, destructive restore script, no-index grep result, auth flow code, state machine code.
+**Verified (source):** every `file:line` citation above, 26-endpoint inventory, 12-model schema, 34 test cases, missing icons, git-ignored Vitest config, destructive restore script, original no-index grep result, auth flow code, state machine code.
 
-**Assumptions / Unverified:** runtime effects of missing indexes on a specific DB; MongoDB transaction-fallback and `WriteConflict` behavior; NextAuth v4 error redaction and default cookie settings; multi-instance SSE event loss; sitemap build-time caching (now mitigated); theme persistence after reload; provider model-ID validity; exploitability of phone-only login in the deployed environment. None of these were executed (read-only audit).
+**Assumptions / Unverified:** runtime index creation against an existing DB (index build failures, legacy indexes, dirty data); MongoDB transaction-fallback and `WriteConflict` behavior; NextAuth v4 error redaction and default cookie settings; multi-instance SSE event loss; sitemap build-time caching (now mitigated); theme persistence after reload; provider model-ID validity; exploitability of phone-only login in the deployed environment. None of these were executed (read-only audit).
 
 **Skipped:** no tests/build/dev server run during the audit; no live MongoDB; no SCSS visual verification; no dependency CVE lookup; no HTTP probes; no camera/browser runtime checks. **Risk:** the Unverified items above need a staging instance to confirm before prioritizing beyond P0.
 
@@ -393,5 +393,6 @@ After the audit, contributor-facing setup work changed only tooling, docs, and o
 - Removed invalid `test:ui`/`test:debug` scripts; added `db:seed`; `dev` no longer requires Doppler (`dev:doppler` added).
 - Added `docker-compose.yml` (MongoDB 7) and documented local setup in `README.md`.
 - `src/app/sitemap.ts` now exports `dynamic = "force-dynamic"` so builds do not depend on a live database.
+- **P0-2 resolved:** explicit startup index creation, tenant-scoped menu/kitchen uniques, and tenant-filter indexes; 34 tests, typecheck, and build pass. Live-DB index build remains Unverified.
 
-All P0/P1 application findings above remain open. The report is a point-in-time audit; re-run it after P0/P1 fixes land.
+P0-2 is now fixed; all other P0/P1 application findings above remain open. The report is a point-in-time audit; re-run it after P0/P1 fixes land.

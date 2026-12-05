@@ -11,7 +11,7 @@ const IngredientSchema = new mongoose.Schema<TIngredient>(
 	{ timestamps: true }
 );
 
-IngredientSchema.index({ name: 1, restaurantID: 1 }, { unique: true });
+IngredientSchema.index({ restaurantID: 1, name: 1 }, { unique: true });
 
 export const Ingredients = mongoose.models?.ingredients ?? mongoose.model<TIngredient>("ingredients", IngredientSchema);
 export type TIngredient = HydratedDocument<{

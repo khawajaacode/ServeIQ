@@ -2,11 +2,15 @@ import { connect } from "mongoose";
 import "./models/profile";
 import "./models/account";
 import "./models/customer";
+import "./models/expense";
+import "./models/ingredient";
 import "./models/kitchen";
 import "./models/menu";
-import "./models/table";
 import "./models/order";
+import "./models/recipe";
 import "./models/review";
+import "./models/staff";
+import "./models/table";
 
 if (!process.env.MONGODB_URI) {
 	throw new Error("Please add your MongoDB URI to Environment Variables.");
@@ -26,7 +30,18 @@ async function connectDB() {
 	if (!cached.promise) {
 		console.log("🌿 Connecting to Mongo Server");
 		cached.promise = connect(process.env.MONGODB_URI as string, options)
-			.then((mongoose) => {
+			.then(async (mongoose) => {
+				// shortcut: createIndexes is additive; legacy indexes must be dropped manually after replacement, upgrade to a versioned migration runner if index lifecycle grows.
+				await Promise.all(
+					Object.values(mongoose.models).map(async (model) => {
+						try {
+							await model.createIndexes();
+						} catch (error) {
+							console.error(`🍂 Index Creation Failed For ${model.modelName}: `, error);
+							throw error;
+						}
+					})
+				);
 				console.log("🍃 Mongo Connection Established");
 				return mongoose;
 			})

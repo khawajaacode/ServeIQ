@@ -12,6 +12,7 @@ const TableSchema = new mongoose.Schema<TTable>(
 );
 
 TableSchema.index({ username: 1, restaurantID: 1 }, { unique: true });
+TableSchema.index({ restaurantID: 1 });
 
 TableSchema.pre("save", async function () {
 	await requireAccount(this.restaurantID);

@@ -33,6 +33,8 @@ const OrderSchema = new mongoose.Schema<TOrder>(
 	{ timestamps: true }
 );
 
+OrderSchema.index({ restaurantID: 1, state: 1, createdAt: -1 });
+
 OrderSchema.pre("save", function () {
 	this.orderTotal = 0;
 	this.taxTotal = 0;
