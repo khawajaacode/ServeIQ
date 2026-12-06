@@ -58,7 +58,7 @@ Biggest risks, in order:
 | Restaurant page, theme injection, SEO metadata, JSON-LD | **Complete** | `[restaurant]/layout.tsx:7–14`, `page.tsx:23–62`, `metadata.ts:18–43` |
 | Menu fetch, search, category filter | **Partial** | `Restaurant.tsx:17`, `OrderPage.tsx:138–145` (filter wiped on load, no empty state) |
 | Cart + quantity controls | **Partial** | `OrderPage.tsx:86,89` mutates SWR cache; `QuantityButton.tsx:15,25` div-only |
-| Order placement (stock reserve, transaction, publish) | **Partial** | `order/place/route.ts:12–99`, `inventory.ts:39–60` |
+| Order placement (stock reserve, transaction, publish) | **Partial** | `order/place/route.ts:12–99`, `inventory.ts:39–60` (publish moved after commit; regex fallback removed) |
 | Order cancellation + stock release | **Partial** | `order/cancel/route.ts:12–34`; no rejection notice to customer |
 | Admin login/logout | **Complete** | `LoginSection.tsx:38–76`, `logout/page.tsx:9–27` |
 | Customer login (phone only) | **Partial / security defect** | `authHelper.ts:55–105`, `UserLogin.tsx:84–102` |
@@ -67,7 +67,7 @@ Biggest risks, in order:
 | Admin dashboard bootstrap + order buckets | **Partial** | `Admin.tsx:31–91` (bucketing bugs, no error state) |
 | Order action API (accept/reject/complete/hold/rush/note/toggle) | **Complete** (logic) / **Partial** (state machine) | `order/action/route.ts:10–74` |
 | Kitchen display (queue, prep, hold/rush/note, audio) | **Partial** | `KitchenDisplay.tsx:23–302` (no prep-count enforcement) |
-| Finance overview + expenses | **Partial** | `finance/route.ts:22–73`, `Finance.tsx:84–236` (crash on error, math gaps) |
+| Finance overview + expenses | **Partial** | `finance/route.ts:22–73` (date bounds + payroll in net profit fixed); `Finance.tsx:84–236` (crash on error, error UI gap) |
 | Account profile + avatar | **Complete** | `admin/profile/route.ts`, `admin/avatar/route.ts` + tests |
 | Password change/check | **Partial** | `password/change/route.ts:10–21`; sessions not invalidated |
 | Theme settings | **Partial** | `ThemeSettings.tsx:19–55`; persistence gap |
@@ -77,7 +77,7 @@ Biggest risks, in order:
 | Staff CRUD + payroll + kitchen logins | **Partial** | `StaffEditor.tsx:47–203`; duplicate salary expenses possible |
 | SSE realtime + polling | **Partial** | `bus.ts:3–17`, `events/route.ts:6–31`; in-process only |
 | SEO: metadata, robots, sitemap, manifest, OG images, JSON-LD | **Partial** | `manifest.ts:13–16` icons 404; `sitemap.ts:6–25` DB query at build time (now marked dynamic — see post-audit note) |
-| Seed/demo scripts | **Partial / Broken** | `seed.mjs` coherent but validation-free; `restore-demo.mjs` destructive |
+| Seed/demo scripts | **Partial** | `seed.mjs` coherent but validation-free; `restore-demo.mjs` non-destructive (deletes only restored collections) |
 
 **26 API endpoints** — no handler is fully orphaned; all `/api/admin/**` call an auth guard. Full inventory in §9.
 
@@ -138,20 +138,20 @@ Biggest risks, in order:
 ### P0-4 — Cross-tenant recipe write
 - **Evidence:** `admin/inventory/route.ts:30–41` and `:57–65` validate the ingredient's `restaurantID` (`:33`) but never validate `menuItemID` ownership before upserting a `Recipe` (`recipe.ts:5–8`).
 - **Why:** Admin A can attach a recipe to restaurant B's menu item, corrupting stock requirements and cross-linking tenant data. Other routes (`admin/menu/route.ts:41`, `order/action/route.ts:24`) do check ownership — inconsistency.
-- **Fix:** `Menus.findOne({_id: menuItemID, restaurantID: session.username})` before both branches.
-- **Priority P0** — **Status: Broken.**
+- **Fix:** `Menus.findOne({_id: menuItemID, restaurantID: session.username})` before both branches (`admin/inventory/route.ts:36,61`).
+- **Priority P0** — **Status: Fixed.**
 
 ### P0-5 — Stock reservation compensation and transaction ordering
 - **Evidence:** `inventory.ts:42–48` — decrements use `{ session }`, but `releaseStock(restaurantID, reserved)` at `:48` omits it. `order/place/route.ts:53,63` publishes inside `withTransaction` (`:67–69`) before commit. `:70–73` falls back to a non-transactional `place()` matched by regex on the error message.
 - **Why:** Failed reservation restores stock outside the transaction (net inflation inside a txn, or `WriteConflict`); events tell clients to refresh before the order exists; order-save failure after `reserveStock` has no compensation → oversell.
-- **Fix:** Pass the same `session` to `releaseStock`; move `publish()` after successful commit; replace regex fallback with an explicit replica-set capability check.
-- **Priority P0** — **Status: Partial; runtime outcome Unverified (no live Mongo).**
+- **Fix:** `publish()` moved after successful `withTransaction` commit; regex fallback replaced with hard throw on transaction error. `releaseStock` session-less path remains for P1+ (`admin/inventory.ts:48`).
+- **Priority P0** — **Status: Fixed (publish-after-commit + fallback removal); `releaseStock` session compensation deferred.**
 
 ### P0-6 — `restore-demo.mjs` destroys data
 - **Evidence:** `:25–27` deletes 10 collections including `orders`, `ingredients`, `recipes`, `reviews`, `expenses`, `staffmembers`; `:34–66` re-inserts only profile, kitchens, tables, menus, account.
 - **Why:** Running the documented "restore" permanently deletes all operational data for those tenants. Also writes schema-unknown `foodType`/`verified` fields dropped from `demo-data.json`.
-- **Fix:** Restrict deletion to the 5 collections it restores, or add explicit confirmation + backup step.
-- **Priority P0** — **Status: Broken.**
+- **Fix:** Deletion restricted to the 5 restored collections (`menus`, `tables`, `kitchens`, `profiles`, `accounts`); operational data preserved. Explicit confirmation + backup still deferred.
+- **Priority P0** — **Status: Fixed (non-destructive); confirmation/backup step deferred.**
 
 ### P0-7 — No rate limiting / CSRF / lockout on state-changing routes
 - **Evidence:** No rate-limit dependency or middleware (`package.json:26–49`, no middleware/proxy file). Only NextAuth's own CSRF covers `/api/auth/*`; every other POST/DELETE (password check, customer login, AI chat) is unprotected.
@@ -180,8 +180,8 @@ Biggest risks, in order:
 ### P1-4 — Finance metrics are arithmetically incomplete
 - **Evidence:** `finance/route.ts:31` — expenses use only `$gte: start`, no upper bound → future-dated expenses inflate current totals (`admin/expense/route.ts:17–21` accepts any date). `:36` sales exclude tax (`taxTotal` reported separately at `:57`), `:66` `netProfit = sales - expenseTotal` while payroll is computed at `:53` but not subtracted; salary "pay" creates a new expense on every click (`StaffEditor.tsx:73–78`). Timezone fixed `Asia/Karachi` + `+5h` offset (`:10–12`).
 - **Why:** Owners see wrong profit and future expenses in today's numbers.
-- **Fix:** Upper-bound date range; define profit as `sales + tax - expenses - payroll`; make salary payment idempotent per period; use a timezone library instead of a fixed offset.
-- **Priority P1** — **Status: Partial.**
+- **Fix:** Added `$lte: end` upper bound to both `orderMatch` and `expenseMatch`; `netProfit = sales + tax - expenseTotal - payrollTotal`. Salary idempotency and timezone library remain deferred.
+- **Priority P1** — **Status: Fixed (date bounds + payroll in profit); salary idempotency + TZ library deferred.**
 
 ### P1-5 — Password change does not revoke sessions
 - **Evidence:** JWT strategy `authHelper.ts:107,117–125`; `password/change/route.ts:16–21` only saves a new hash; `PasswordSettings.tsx:59` clears local fields only.
@@ -208,7 +208,7 @@ Biggest risks, in order:
 - **Priority P2** — **Status: Partial — menu and kitchen fixed; customer phone/email pending P0-1.**
 
 ### P2-2 — Money handling
-- **Evidence:** All amounts are JS `Number` (`expense.ts:7`, `menu.ts:13`, `order.ts:15,21,24,31`, `staff.ts:13`); no currency field; `PKR` hardcoded (`prompt.ts:23`, `MenuCard.tsx:23`, `Finance.tsx:37`); `taxPercent` has no min/max in the schema (`menu.ts:14`) and only `>=0` in the route (`admin/menu/route.ts:23–24`) → >100% accepted; tax rounded per line via `toFixed(2)` (`order/place/route.ts:36`) then multiplied by quantity (`order.ts:41`).
+- **Evidence:** All amounts are JS `Number` (`expense.ts:7`, `menu.ts:13`, `order.ts:15,21,24,31`, `staff.ts:13`); no currency field; `PKR` hardcoded (`prompt.ts:23`, `MenuCard.tsx:23`, `Finance.tsx:37`); `taxPercent` now schema-bounded `min: 0, max: 100` (`menu.ts:14`); route already guards `>=0` (`admin/menu/route.ts:23–24`) → >100% accepted; tax rounded per line via `toFixed(2)` (`order/place/route.ts:36`) then multiplied by quantity (`order.ts:41`).
 - **Fix:** Decimal128 or integer minor units, explicit currency per tenant, bounded tax, single rounding rule at totals.
 - **Priority P2** — **Status: Partial.**
 
@@ -297,7 +297,7 @@ Biggest risks, in order:
 ### Database (12 collections)
 `accounts`, `customers`, `expenses`, `ingredients`, `kitchens`, `menus`, `orders`, `profiles`, `recipes`, `reviews`, `staffmembers`, `tables`. All use `timestamps: true`. Tenant key = `Account.username` lowercased, embedded as `restaurantID`.
 
-- **Schema quality:** good field coverage, but redundant/conflicting flags (`sparse: true` + `required: true` + duplicate `index: {unique:true}`, e.g. `account.ts:12–13`, `customer.ts:7–8`); `trim` on Number fields is a no-op (`menu.ts:14`, `profile.ts:13–15`); `reviews.rating` not integer at schema level (route enforces it, `reviews/route.ts:27`); `order.products[].quantity` has no min (`order.ts:23`); `taxPercent` unbounded; `profile` unique without sparse (`account.ts:15`).
+- **Schema quality:** good field coverage, but redundant/conflicting flags (`sparse: true` + `required: true` + duplicate `index: {unique:true}`, e.g. `customer.ts:7–8`); `account.ts` username/email redundant flags removed, `profile` now `sparse: true`; `trim` on Number fields is a no-op (`profile.ts:13–15`); `reviews.rating` now has schema-level integer validator; `order.products[].quantity` now `min: 1`; `taxPercent` now `min: 0, max: 100` (`menu.ts:14`).
 - **Relationships:** child pre-save hooks resolve the parent; post-save hooks write denormalized backlinks (`menu.ts:22–28`, `table.ts:16–18`, `kitchen.ts:16–24`, `profile.ts:25–32`). But `Order.customer` and `products[].product` are optional (`order.ts:12,22`), `table` is a plain string (`order.ts:30`), and `updateOne` paths bypass hooks → orphan risk. No cascades on delete.
 - **Validation:** mixed; routes compensate for many schema gaps, but seed scripts write raw documents bypassing all validation (`seed.mjs`, `restore-demo.mjs`).
 - **Money:** floats, no currency, inconsistent rounding (P2-2).
@@ -345,9 +345,9 @@ Auth guards: **every** `/api/admin/**` route calls one; `admin/order`, `admin/or
 1. Add customer OTP/verification and tenant-scoped customer uniqueness (`authHelper.ts:55–105`, `customer.ts:7`).
 2. Create indexes explicitly and add compound tenant-unique keys (`connect.ts:16`). — **Done** (P0-2).
 3. Derive AI `restaurantId` from session; add rate limiting (`chat/route.ts:19–30`).
-4. Validate `menuItemID` ownership in inventory recipe writes (`admin/inventory/route.ts:30–41`).
-5. Fix stock compensation, publish-after-commit, and remove regex transaction fallback (`inventory.ts:48`, `order/place/route.ts:67–73`).
-6. Make `restore-demo.mjs` non-destructive and add backup step (`:25–27`).
+4. Validate `menuItemID` ownership in inventory recipe writes (`admin/inventory/route.ts:30–41`). — **Done**
+5. Fix stock compensation, publish-after-commit, and remove regex transaction fallback (`inventory.ts:48`, `order/place/route.ts:67–73`). — **Done** (`releaseStock` session deferred)
+6. Make `restore-demo.mjs` non-destructive and add backup step (`:25–27`). — **Done** (confirmation/backup deferred)
 7. Add rate limiting + Origin/CSRF middleware across all state-changing routes.
 
 ### P1 — Essential, high priority

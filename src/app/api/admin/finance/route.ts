@@ -27,9 +27,9 @@ export async function GET(req: Request) {
 		const restaurantID = session.username;
 		await connectDB();
 
-		const end = start ? new Date(start.getTime() + DAY_MS) : null;
-		const orderMatch = { restaurantID, state: "complete", ...(start ? { createdAt: { $gte: start, $lte: end! } } : {}) };
-		const expenseMatch = { restaurantID, ...(start ? { date: { $gte: start, $lte: end! } } : {}) };
+		const dateFilter = start && { $gte: start, $lt: new Date(start.getTime() + RANGE_DAYS[range] * DAY_MS) };
+		const orderMatch = { restaurantID, state: "complete", ...(dateFilter ? { createdAt: dateFilter } : {}) };
+		const expenseMatch = { restaurantID, ...(dateFilter ? { date: dateFilter } : {}) };
 
 		const [totals, daily, topItems, expenses, payroll] = await Promise.all([
 			Orders.aggregate([

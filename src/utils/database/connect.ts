@@ -19,6 +19,9 @@ if (!process.env.MONGODB_URI) {
 const options = {
 	autoIndex: false,
 };
+const legacyIndexesToDrop: Record<string, string[]> = {
+	accounts: ["profile_1"],
+};
 let cached = global.mongoose;
 
 if (!cached) {
@@ -32,9 +35,21 @@ async function connectDB() {
 		cached.promise = connect(process.env.MONGODB_URI as string, options)
 			.then(async (mongoose) => {
 				// shortcut: createIndexes is additive; legacy indexes must be dropped manually after replacement, upgrade to a versioned migration runner if index lifecycle grows.
+				const database = mongoose.connection.db;
+				if (!database) throw new Error("MongoDB database connection is unavailable.");
+				const collections = new Set((await database.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name));
 				await Promise.all(
 					Object.values(mongoose.models).map(async (model) => {
 						try {
+							const legacyIndexes = legacyIndexesToDrop[model.collection.name] ?? [];
+							if (legacyIndexes.length && collections.has(model.collection.name)) {
+								const indexes = await model.collection.indexes();
+								await Promise.all(
+									legacyIndexes
+										.filter((indexName) => indexes.some(({ name }) => name === indexName))
+										.map((indexName) => model.collection.dropIndex(indexName))
+								);
+							}
 							await model.createIndexes();
 						} catch (error) {
 							console.error(`🍂 Index Creation Failed For ${model.modelName}: `, error);

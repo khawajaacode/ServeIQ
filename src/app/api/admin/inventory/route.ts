@@ -49,6 +49,16 @@ export async function POST(req: Request) {
 		if (!Number.isFinite(stock) || stock < 0 || !Number.isFinite(lowStockThreshold) || lowStockThreshold < 0)
 			throw { message: "Stock and low-stock threshold must be non-negative numbers", status: 400 };
 
+		let recipe: { menuItemID: string; quantityRequired: number } | null = null;
+		if (body.menuItemID && body.quantityRequired !== undefined) {
+			if (!mongoose.isValidObjectId(body.menuItemID)) throw { message: "Invalid menu item id", status: 400 };
+			const quantityRequired = Number(body.quantityRequired);
+			if (!Number.isFinite(quantityRequired) || quantityRequired < 0) throw { message: "Recipe quantity must be non-negative", status: 400 };
+			const menuItem = await Menus.findOne({ _id: body.menuItemID, restaurantID: session.username }).lean();
+			if (!menuItem) throw { status: 403, message: "Menu item belongs to another restaurant or does not exist" };
+			recipe = { menuItemID: body.menuItemID, quantityRequired };
+		}
+
 		const previous = body.id ? await Ingredients.findOne({ _id: body.id, restaurantID: session.username }).lean() : null;
 		const ingredient = await Ingredients.findOneAndUpdate(
 			{ ...(body.id ? { _id: body.id } : {}), name: body.name.trim().toLowerCase(), restaurantID: session.username },
@@ -57,15 +67,10 @@ export async function POST(req: Request) {
 		).lean();
 		if (!ingredient) throw { message: "Unable to save ingredient", status: 500 };
 
-		if (body.menuItemID && body.quantityRequired !== undefined) {
-			if (!mongoose.isValidObjectId(body.menuItemID)) throw { message: "Invalid menu item id", status: 400 };
-			const quantityRequired = Number(body.quantityRequired);
-			if (!Number.isFinite(quantityRequired) || quantityRequired < 0) throw { message: "Recipe quantity must be non-negative", status: 400 };
-			const menuItem = await Menus.findOne({ _id: body.menuItemID, restaurantID: session.username }).lean();
-			if (!menuItem) throw { status: 403, message: "Menu item belongs to another restaurant or does not exist" };
+		if (recipe) {
 			await Recipes.findOneAndUpdate(
-				{ ingredientID: ingredient._id, menuItemID: body.menuItemID, restaurantID: session.username },
-				{ ingredientID: ingredient._id, menuItemID: body.menuItemID, quantityRequired, restaurantID: session.username },
+				{ ingredientID: ingredient._id, menuItemID: recipe.menuItemID, restaurantID: session.username },
+				{ ingredientID: ingredient._id, menuItemID: recipe.menuItemID, quantityRequired: recipe.quantityRequired, restaurantID: session.username },
 				{ new: true, runValidators: true, setDefaultsOnInsert: true, upsert: true }
 			);
 		}
