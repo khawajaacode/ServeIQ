@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 
 import connectDB from "#utils/database/connect";
 import { Ingredients } from "#utils/database/models/ingredient";
+import { Menus } from "#utils/database/models/menu";
 import { Recipes } from "#utils/database/models/recipe";
 import { requireAdminSession } from "#utils/helper/authHelper";
 import { CatchNextResponse } from "#utils/helper/common";
@@ -33,6 +34,8 @@ export async function POST(req: Request) {
 			const ingredient = await Ingredients.findOne({ _id: body.ingredientID, restaurantID: session.username });
 			if (!ingredient) throw { status: 404, message: "Ingredient not found" };
 			if (!Number.isFinite(quantityRequired) || quantityRequired < 0) throw { status: 400, message: "Recipe quantity must be non-negative" };
+			const menuItem = await Menus.findOne({ _id: body.menuItemID, restaurantID: session.username }).lean();
+			if (!menuItem) throw { status: 403, message: "Menu item belongs to another restaurant or does not exist" };
 			const recipe = await Recipes.findOneAndUpdate(
 				{ restaurantID: session.username, menuItemID: body.menuItemID, ingredientID: body.ingredientID },
 				{ restaurantID: session.username, menuItemID: body.menuItemID, ingredientID: body.ingredientID, quantityRequired },
@@ -58,6 +61,8 @@ export async function POST(req: Request) {
 			if (!mongoose.isValidObjectId(body.menuItemID)) throw { message: "Invalid menu item id", status: 400 };
 			const quantityRequired = Number(body.quantityRequired);
 			if (!Number.isFinite(quantityRequired) || quantityRequired < 0) throw { message: "Recipe quantity must be non-negative", status: 400 };
+			const menuItem = await Menus.findOne({ _id: body.menuItemID, restaurantID: session.username }).lean();
+			if (!menuItem) throw { status: 403, message: "Menu item belongs to another restaurant or does not exist" };
 			await Recipes.findOneAndUpdate(
 				{ ingredientID: ingredient._id, menuItemID: body.menuItemID, restaurantID: session.username },
 				{ ingredientID: ingredient._id, menuItemID: body.menuItemID, quantityRequired, restaurantID: session.username },

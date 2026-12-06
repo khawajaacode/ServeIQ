@@ -20,7 +20,7 @@ const OrderSchema = new mongoose.Schema<TOrder>(
 				prepared: { default: false, type: Boolean },
 				price: { required: true, type: Number },
 				product: { ref: "menus", type: mongoose.Schema.Types.ObjectId },
-				quantity: { default: 1, type: Number },
+				quantity: { default: 1, min: 1, type: Number },
 				tax: { required: true, type: Number },
 			},
 		],

@@ -42,16 +42,16 @@ export async function POST(req: Request) {
 		const requirements = await getStockRequirements(restaurantID, products);
 		const dbSession = await mongoose.startSession();
 		let response: NextResponse = NextResponse.json({ message: "Unable to place order", status: 500 }, { status: 500 });
+		let orderEvent: { type: "created" | "updated"; orderID: string } | null = null;
 		try {
-			const place = async (transactionSession?: mongoose.ClientSession) => {
+			const place = async (transactionSession?: mongoose.ClientSession): Promise<{ response: NextResponse; orderEvent: { type: "created" | "updated"; orderID: string } }> => {
 				await reserveStock(restaurantID, requirements, transactionSession);
 				const order = await Orders.findOne<TOrder>({ customer: session.customer._id, restaurantID, state: "active" }).session(transactionSession ?? null);
 				if (order) {
 					order.products = [...order.products, ...products];
 					order.stockReserved = true;
 					await order.save({ session: transactionSession });
-					publish(restaurantID, "order.updated", { orderID: order._id.toString() });
-					return NextResponse.json({ message: "Additional items ordered successfully", status: 200 });
+					return { response: NextResponse.json({ message: "Additional items ordered successfully", status: 200 }), orderEvent: { type: "updated" as const, orderID: order._id.toString() } };
 				}
 				const newOrder = await new Orders({
 					customer: session.customer._id,
@@ -60,16 +60,21 @@ export async function POST(req: Request) {
 					stockReserved: requirements.length > 0,
 					table: session.restaurant.table,
 				}).save({ session: transactionSession });
-				publish(restaurantID, "order.created", { orderID: newOrder._id.toString() });
-				return NextResponse.json({ message: "Order placed successfully", status: 201 });
+				return { response: NextResponse.json({ message: "Order placed successfully", status: 201 }), orderEvent: { type: "created" as const, orderID: newOrder._id.toString() } };
 			};
 			try {
-				await dbSession.withTransaction(async () => {
-					response = await place(dbSession);
+				const result = await dbSession.withTransaction(async () => {
+					return await place(dbSession);
 				});
+				response = result.response;
+				orderEvent = result.orderEvent;
 			} catch (transactionError) {
-				if (!/transaction|replica set|mongos|not supported/i.test(transactionError instanceof Error ? transactionError.message : "")) throw transactionError;
-				response = await place();
+				// shortcut: transactions require a replica set; failing hard avoids silent oversell from non-transactional fallback.
+				// upgrade: add explicit hasTransactions() capability check and graceful degradation if single-node deployment is required.
+				throw transactionError;
+			}
+			if (response.ok && orderEvent) {
+				publish(restaurantID, `order.${orderEvent.type}`, { orderID: orderEvent.orderID });
 			}
 			if (response.ok) {
 				try {

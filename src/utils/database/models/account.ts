@@ -9,10 +9,10 @@ import type { TTable } from "./table";
 
 const AccountSchema = new mongoose.Schema<TAccount>(
 	{
-		username: { type: String, trim: true, lowercase: true, unique: true, required: true, sparse: true, index: { unique: true } },
-		email: { type: String, trim: true, lowercase: true, unique: true, required: true, sparse: true, index: { unique: true } },
+		username: { type: String, trim: true, lowercase: true, unique: true, required: true },
+		email: { type: String, trim: true, lowercase: true, unique: true, required: true },
 		password: { type: String, required: true },
-		profile: { type: mongoose.Schema.Types.ObjectId, ref: "profiles", unique: true },
+		profile: { type: mongoose.Schema.Types.ObjectId, ref: "profiles", unique: true, sparse: true },
 		kitchens: [{ type: mongoose.Schema.Types.ObjectId, ref: "kitchens", unique: true }],
 		tables: [{ type: mongoose.Schema.Types.ObjectId, ref: "tables", unique: true }],
 		menus: [{ type: mongoose.Schema.Types.ObjectId, ref: "menus", unique: true }],

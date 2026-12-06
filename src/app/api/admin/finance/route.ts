@@ -27,8 +27,9 @@ export async function GET(req: Request) {
 		const restaurantID = session.username;
 		await connectDB();
 
-		const orderMatch = { restaurantID, state: "complete", ...(start ? { createdAt: { $gte: start } } : {}) };
-		const expenseMatch = { restaurantID, ...(start ? { date: { $gte: start } } : {}) };
+		const end = start ? new Date(start.getTime() + DAY_MS) : null;
+		const orderMatch = { restaurantID, state: "complete", ...(start ? { createdAt: { $gte: start, $lte: end! } } : {}) };
+		const expenseMatch = { restaurantID, ...(start ? { date: { $gte: start, $lte: end! } } : {}) };
 
 		const [totals, daily, topItems, expenses, payroll] = await Promise.all([
 			Orders.aggregate([
@@ -57,15 +58,17 @@ export async function GET(req: Request) {
 		const tax = totals[0]?.tax ?? 0;
 		const orders = totals[0]?.orders ?? 0;
 		const expenseTotal = expenses.reduce((sum, { amount }) => sum + amount, 0);
+		const payrollTotal = payroll[0]?.total ?? 0;
 
 		return NextResponse.json({
 			average: orders ? Math.round(sales / orders) : 0,
 			daily: daily.map(({ _id, sales }) => ({ date: _id, sales })),
 			expenseTotal,
 			expenses,
-			netProfit: sales - expenseTotal,
+			// shortcut: payroll treated as monthly fixed cost; prorating by range requires salary period tracking.
+			netProfit: sales + tax - expenseTotal - payrollTotal,
 			orders,
-			payroll: { headcount: payroll[0]?.headcount ?? 0, monthly: payroll[0]?.total ?? 0 },
+			payroll: { headcount: payroll[0]?.headcount ?? 0, monthly: payrollTotal },
 			range,
 			sales,
 			tax,

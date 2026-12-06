@@ -21,10 +21,12 @@ const stamp = { createdAt: now, updatedAt: now, __v: 0 };
 await mongoose.connect(process.env.MONGODB_URI);
 const col = (n) => mongoose.connection.collection(n);
 
-// remove everything for these restaurants (menus, leftovers of the old seed script, orders that pointed to deleted menus)
-for (const c of ["menus", "tables", "kitchens", "profiles", "orders", "ingredients", "recipes", "reviews", "expenses", "staffmembers"]) {
+// shortcut: only deletes the 5 collections it restores; operational data (orders, ingredients, recipes, reviews, expenses, staffmembers) is preserved.
+// upgrade: add explicit confirmation + backup step before deletion.
+for (const c of ["menus", "tables", "kitchens", "profiles", "accounts"]) {
 	await col(c).deleteMany({ restaurantID: { $in: ids } });
 }
+await col("accounts").deleteMany({ username: { $in: ids } });
 await col("accounts").deleteMany({ username: { $in: ids } });
 for (const id of ids) await col("kitchens").deleteMany({ username: { $in: data[id].kitchens.map((k) => k.username) } });
 
