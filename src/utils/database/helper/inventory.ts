@@ -45,7 +45,7 @@ export const reserveStock = async (restaurantID: string, requirements: StockRequ
 			{ session }
 		);
 		if (result.modifiedCount !== 1) {
-			await releaseStock(restaurantID, reserved);
+			await releaseStock(restaurantID, reserved, session);
 			const unavailable = await Ingredients.findOne({ _id: requirement.ingredientID, restaurantID }).lean();
 			throw { message: `Insufficient stock for ${unavailable?.name ?? "one or more ingredients"}`, status: 409 };
 		}
