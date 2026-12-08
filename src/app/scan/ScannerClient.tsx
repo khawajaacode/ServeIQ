@@ -15,6 +15,10 @@ interface IDetectedBarcode {
 	[key: string]: unknown;
 }
 
+const TRAILING_SLASH = /\/+$/;
+const RESTAURANT_PATH = /^\/[^/]+$/;
+const RESERVED_PATHS = ["/scan", "/dashboard", "/kitchen", "/logout", "/api"];
+
 const ScannerClient = () => {
 	const [error, setError] = useState<string | null>(null);
 	const [isScanning, setIsScanning] = useState(false);
@@ -29,9 +33,12 @@ const ScannerClient = () => {
 				try {
 					const urlObj = new URL(url);
 					const isSameSite = urlObj.hostname === window.location.hostname;
-					const hasTable = urlObj.searchParams.has("table");
+					const hasTable = !!urlObj.searchParams.get("table")?.trim();
+					const path = urlObj.pathname.replace(TRAILING_SLASH, "");
+					// shortcut: reserved-path list, revisit if new top-level routes are added
+					const isRestaurantPath = RESTAURANT_PATH.test(path) && !RESERVED_PATHS.includes(path);
 
-					if (isSameSite && hasTable) {
+					if (isSameSite && hasTable && isRestaurantPath) {
 						setIsScanning(true);
 						window.location.replace(urlObj.pathname + urlObj.search + urlObj.hash);
 					} else {

@@ -53,10 +53,10 @@ Biggest risks, in order:
 |---|---|---|
 | DB connection, global singleton, promise dedupe | **Complete** | `connect.ts:18–48` |
 | Index / unique enforcement | **Complete** | `connect.ts:2–13,32–47` imports all 12 models and runs `createIndexes()` at startup; tenant-scoped menu/kitchen uniques; `utils/database/__tests__/indexes.test.ts` |
-| 12 Mongoose models with timestamps/hooks | **Partial** | `src/utils/database/models/*.ts`; validation gaps noted below |
-| Customer QR scan + same-site validation | **Partial** | `ScannerClient.tsx:22–45` (no table existence/path check) |
+| 12 Mongoose models with timestamps/hooks | **Complete** | `src/utils/database/models/*.ts`; all 12 declare `{ timestamps: true }`; hooks on account/profile/table/menu/kitchen; `connect.ts` imports all 12 at startup |
+| Customer QR scan + same-site validation | **Complete** | `ScannerClient.tsx:18–20,35–41` same-site hostname + reserved-path guard + non-empty `table` param; table existence enforced downstream (`OrderPage.tsx:46`, `authHelper.ts:86`) |
 | Restaurant page, theme injection, SEO metadata, JSON-LD | **Complete** | `[restaurant]/layout.tsx:7–14`, `page.tsx:23–62`, `metadata.ts:18–43` |
-| Menu fetch, search, category filter | **Partial** | `Restaurant.tsx:17`, `OrderPage.tsx:138–145` (filter wiped on load, no empty state) |
+| Menu fetch, search, category filter | **Complete** | `OrderPage.tsx:43–51` memo filter (hidden excluded); category normalized only after profile loads, no redundant write (`:135–141`); search initialized from URL + first-run guard so deep links survive (`:37,142–149`); empty state (`:209–213`); fetch error fallback (`:156,226–227`) |
 | Cart + quantity controls | **Partial** | `OrderPage.tsx:86,89` mutates SWR cache; `QuantityButton.tsx:15,25` div-only |
 | Order placement (stock reserve, transaction, publish) | **Partial** | `order/place/route.ts:12–99`, `inventory.ts:39–60` (publish moved after commit; regex fallback removed) |
 | Order cancellation + stock release | **Partial** | `order/cancel/route.ts:12–34`; no rejection notice to customer |

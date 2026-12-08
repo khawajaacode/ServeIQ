@@ -15,7 +15,7 @@ export const isEmailValid = (email?: string) => {
 
 export const createQueryString = (searchParams: ReadonlyURLSearchParams, query: Record<string, string>) => {
 	const params = new URLSearchParams(searchParams);
-	Object.entries(query).forEach(([key, value]) => params.set(key, value));
+	Object.entries(query).forEach(([key, value]) => (value ? params.set(key, value) : params.delete(key)));
 	return params.toString();
 };
 

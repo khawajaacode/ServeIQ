@@ -5,6 +5,7 @@ import { ActionCard, Button, Icon, Spinner } from "xtreme-ui";
 import SearchButton from "#components/base/SearchButton";
 import SideSheet from "#components/base/SideSheet";
 import { useOrder, useRestaurant } from "#components/context/useContext";
+import NoContent from "#components/layout/NoContent";
 import type { TMenuCustom } from "#utils/database/models/menu";
 import { useQueryParams } from "#utils/hooks/useQueryParams";
 
@@ -15,9 +16,9 @@ import "./orderPage.scss";
 const OrderPage = () => {
 	const session = useSession();
 	const { loading, setLoginOpen } = useOrder();
-	const { restaurant } = useRestaurant();
+	const { restaurant, error } = useRestaurant();
 
-	const menus = restaurant?.menus as TMenuCustom[];
+	const menus = restaurant?.menus as TMenuCustom[] | undefined;
 	const params = useQueryParams();
 	const table = params.get("table");
 	const searchParam = params.get("search")?.trim() ?? "";
@@ -26,19 +27,28 @@ const OrderPage = () => {
 
 	const order = useRef<HTMLDivElement>(null);
 	const categories = useRef<HTMLDivElement>(null);
+	const searchInitialized = useRef(0);
 	const [sideSheetOpen, setSideSheetOpen] = useState(false);
 	const [topHeading, setTopHeading] = useState(["Menu", "Category"]);
 	const orderHeading = session.data?.role === "customer" ? ["Choose", "Order"] : ["Explore", "Menu"];
 	const sideSheetHeading = ["Your", "Order"];
 
 	const [searchActive, setSearchActive] = useState(false);
-	const [searchValue, setSearchValue] = useState("");
+	const [searchValue, setSearchValue] = useState(searchParam);
 	const [floatHeader, setFloatHeader] = useState(false);
 	const [leftCategoryScroll, setLeftCategoryScroll] = useState(false);
 	const [rightCategoryScroll, setRightCategoryScroll] = useState(true);
 	const [showInfoCard, setShowInfoCard] = useState(false);
 
-	const [filteredProducts, setFilteredProducts] = useState<TMenuCustom[]>(menus);
+	const filteredProducts = useMemo(() => {
+		const search = searchParam.toLowerCase();
+		return menus?.filter(
+			({ name, description, category: cat, hidden }) =>
+				!hidden &&
+				(search ? name?.toLowerCase().includes(search) || description?.toLowerCase().includes(search) || cat?.toLowerCase().includes(search) : true) &&
+				(category.length ? category.includes(cat) : true)
+		);
+	}, [category, menus, searchParam]);
 	const [selectedProducts, setSelectedProducts] = useState<TMenuCustom[]>([]);
 	const hasImageItems = filteredProducts?.some((product) => !!product.image) ?? false;
 	const hasNonImageItems = filteredProducts?.some((product) => !product.image) ?? false;
@@ -124,22 +134,17 @@ const OrderPage = () => {
 			));
 
 	useEffect(() => {
-		const search = searchParam.toLowerCase();
-
-		setFilteredProducts(
-			menus?.filter?.(
-				({ name, description, category: cat }) =>
-					(search ? name?.toLowerCase().includes(search) || description?.toLowerCase().includes(search) || cat?.toLowerCase().includes(search) : true) &&
-					(category.length ? category.includes(cat) : true)
-			)
-		);
-	}, [category, menus, searchParam]);
-
-	useEffect(() => {
-		params.set({ category: category.filter((e) => restaurant?.profile.categories.includes(e)).join(",") });
+		if (!Array.isArray(restaurant?.profile?.categories)) return;
+		const normalized = category.filter((e) => restaurant.profile.categories.includes(e)).join(",");
+		if (normalized === (categoryParam ?? "")) return;
+		params.set({ category: normalized });
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [category, restaurant, params.set]);
+	}, [category, categoryParam, restaurant, params.set]);
 	useEffect(() => {
+		if (searchInitialized.current === 0) {
+			searchInitialized.current = 1;
+			return;
+		}
 		params.set({ search: searchValue });
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [searchValue, params.set]);
@@ -147,6 +152,8 @@ const OrderPage = () => {
 	useEffect(() => {
 		if (session.status === "authenticated" && session.data?.role === "customer" && session.data.restaurant?.username !== restaurant?.username) signOut();
 	}, [restaurant?.username, session.data?.restaurant?.username, session.status]);
+
+	const menuFallback = error ? <NoContent animationName="GhostNoContent" label="Unable to load menu" /> : <Spinner fullpage label="Loading Menu..." />;
 
 	return (
 		<div className="orderPage">
@@ -199,6 +206,11 @@ const OrderPage = () => {
 								{orderHeading[0]} <span>{orderHeading[1]}</span>
 							</h1>
 						</div>
+						{!filteredProducts?.length && (
+							<div className="noItems">
+								<NoContent animationName="GhostNoContent" label={menus?.length ? "No items match your search" : "Menu is empty"} />
+							</div>
+						)}
 						{hasImageItems && (
 							<div className={`itemContainer ${eligibleToOrder ? "" : "restrictOrder"}`}>
 								<div>{renderCards(true)}</div>
@@ -212,7 +224,7 @@ const OrderPage = () => {
 						)}
 					</div>
 				) : (
-					<Spinner fullpage label="Loading Menu..." />
+					menuFallback
 				)}
 			</div>
 			<SideSheet open={sideSheetOpen} setOpen={setSideSheetOpen} title={sideSheetHeading}>

@@ -252,6 +252,12 @@
 			> hr {
 				margin: 10px 30px 30px;
 			}
+
+			> .noItems {
+				display: flex;
+				flex-grow: 1;
+				min-height: 0;
+			}
 		}
 	}
 }
