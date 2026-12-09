@@ -143,19 +143,6 @@
     "hidden": false
    },
    {
-    "name": "Chicken Biryani",
-    "description": null,
-    "category": "Biryani And Rice",
-    "price": 550,
-    "foodType": "spicy",
-    "veg": "veg",
-    "image": "https://b.zmtcdn.com/data/dish_photos/463/d31313b7b0e3317438bad307efc21463.jpg",
-    "_id": "e4b17ed00dcafebabe000006",
-    "restaurantID": "empire",
-    "taxPercent": 15,
-    "hidden": false
-   },
-   {
     "name": "Chicken Pulao",
     "description": null,
     "category": "Biryani And Rice",
@@ -333,19 +320,6 @@
     "veg": "veg",
     "image": "https://b.zmtcdn.com/data/dish_photos/1f6/0caeff7f0fd2f11b07156776398b81f6.jpg",
     "_id": "e4b17ed00dcafebabe000020",
-    "restaurantID": "empire",
-    "taxPercent": 15,
-    "hidden": false
-   },
-   {
-    "name": "Tandoori Roti",
-    "description": null,
-    "category": "Breads",
-    "price": 100,
-    "foodType": null,
-    "veg": "veg",
-    "image": "https://b.zmtcdn.com/data/dish_photos/897/5438b36bd0eb9498dd095bb628ae9897.jpg",
-    "_id": "e4b17ed00dcafebabe000021",
     "restaurantID": "empire",
     "taxPercent": 15,
     "hidden": false

@@ -150,13 +150,18 @@ const totals = (products) => ({
 	taxTotal: +products.reduce((s, p) => s + p.tax * p.quantity, 0).toFixed(2),
 });
 const names = menuSeed.map((m) => m[0]);
+const randomItems = () => {
+	const count = 1 + Math.floor(rnd() * 3);
+	const chosen = new Set();
+	while (chosen.size < count) chosen.add(pick(names));
+	return [...chosen].map((name) => [name, 1 + Math.floor(rnd() * 3)]);
+};
 const orders = [];
 for (let day = DAYS - 1; day >= 1; day--) {
 	const weekend = [0, 5, 6].includes(new Date(now - day * 86400000).getDay());
 	const count = Math.round((weekend ? 20 : 12) + rnd() * 5);
 	for (let n = 0; n < count; n++) {
-		const items = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => [pick(names), 1 + Math.floor(rnd() * 3)]);
-		const products = mkProducts(items);
+		const products = mkProducts(randomItems());
 		const created = at(day, 12 + Math.floor(rnd() * 11), Math.floor(rnd() * 60));
 		const r = rnd();
 		const state = r < 0.88 ? "complete" : r < 0.94 ? "cancel" : "reject";
@@ -166,21 +171,14 @@ for (let day = DAYS - 1; day >= 1; day--) {
 		});
 	}
 }
-// today: some completed, plus LIVE orders for the demo
-const today = (hour, minute) => at(0, hour, minute);
-const liveCfg = [
-	{ items: [["Zinger Burger", 2], ["Masala Fries", 1]], state: "complete", approved: true, at: today(1, 5) },
-	{ items: [["Chicken Tikka Pizza", 1], ["Mint Margarita", 2]], state: "complete", approved: true, at: today(1, 40) },
-	{ items: [["Beef Smash Burger", 2], ["Cold Coffee", 2]], state: "preparing", approved: true, at: new Date(now - 18 * 60000) },
-	{ items: [["Chicken Karahi (Half)", 1], ["Soft Drink", 3]], state: "ready", approved: true, at: new Date(now - 30 * 60000) },
-	{ items: [["Margherita Pizza", 1], ["Kheer", 2]], state: "active", approved: true, at: new Date(now - 8 * 60000) },
-	{ items: [["Veggie Burger", 2], ["Garlic Bread", 1]], state: "active", approved: false, at: new Date(now - 2 * 60000) },
-];
-for (const [i, c] of liveCfg.entries()) {
-	const products = mkProducts(c.items, c.approved);
+// today: generated live orders built from the restaurant menu, like a customer placing them
+const liveStates = ["preparing", "ready", "active", "active", "complete", "complete"];
+for (const [i, state] of liveStates.entries()) {
+	const products = mkProducts(randomItems(), state !== "active");
+	const created = new Date(now - (2 + i * 14) * 60000);
 	orders.push({
-		_id: oid(), customer: customers[i % customers.length]._id, restaurantID: RID, table: tableDocs[i % tableDocs.length].username, state: c.state,
-		stockReserved: c.state !== "complete", products, ...totals(products), createdAt: c.at, updatedAt: c.at, __v: 0,
+		_id: oid(), customer: customers[i % customers.length]._id, restaurantID: RID, table: tableDocs[i % tableDocs.length].username, state,
+		stockReserved: state !== "complete", products, ...totals(products), createdAt: created, updatedAt: created, __v: 0,
 	});
 }
 await col("orders").insertMany(orders);

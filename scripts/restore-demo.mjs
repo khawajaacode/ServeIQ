@@ -45,20 +45,21 @@ for (const id of ids) {
 	await col("tables").insertMany(tables.map((t) => ({ _id: oid(t._id), name: t.name, username: t.username, restaurantID: id, ...stamp })));
 
 	const savedMenus = [];
-	let renamed = 0;
+	const usedNames = new Set(
+		(await col("menus").find({ restaurantID: id }, { projection: { name: 1 } }).toArray()).map((m) => m.name)
+	);
+	let skipped = 0;
 	for (const m of menus) {
+		if (usedNames.has(m.name)) {
+			skipped += 1; // duplicate name in the data: keep the first item only
+			continue;
+		}
+		usedNames.add(m.name);
 		const doc = {
 			_id: oid(m._id), name: m.name, restaurantID: id, description: m.description ?? "", category: m.category.trim().toLowerCase(),
 			price: m.price, taxPercent: m.taxPercent ?? 15, veg: m.veg, image: m.image ?? "", hidden: Boolean(m.hidden), ...stamp,
 		};
-		try {
-			await col("menus").insertOne(doc);
-		} catch (error) {
-			if (error?.code !== 11000) throw error;
-			doc.name = `${m.name} (${id})`; // name already taken (menu names are unique in your DB): keep the item, rename slightly
-			await col("menus").insertOne(doc);
-			renamed++;
-		}
+		await col("menus").insertOne(doc);
 		savedMenus.push(doc._id);
 	}
 
@@ -66,7 +67,7 @@ for (const id of ids) {
 		_id: oid(account._id), username: id, email: account.email, password: await bcrypt.hash(account.password, 10),
 		profile: oid(profile._id), kitchens: kitchens.map((k) => oid(k._id)), tables: tables.map((t) => oid(t._id)), menus: savedMenus, ...stamp,
 	});
-	console.log(`Restored '${id}': ${savedMenus.length} menu items${renamed ? ` (${renamed} renamed to avoid duplicate names)` : ""}, ${tables.length} tables, ${kitchens.length} kitchen login.`);
+	console.log(`Restored '${id}': ${savedMenus.length} menu items${skipped ? ` (${skipped} duplicate name(s) skipped)` : ""}, ${tables.length} tables, ${kitchens.length} kitchen login.`);
 }
 
 console.log(`
