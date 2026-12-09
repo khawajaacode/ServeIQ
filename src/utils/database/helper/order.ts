@@ -9,7 +9,7 @@ export const flattenOrderProducts = (order: TOrder | null): TOrder | null => {
 		products: order.products.map((p) => {
 			const product = p as unknown as TProduct;
 			const menu = product.product as unknown as TMenu;
-			return { ...product, ...menu, product: menu?._id };
+			return { ...menu, ...product, product: menu?._id };
 		}) as unknown as TProduct[],
 	} as unknown as TOrder;
 };

@@ -40,7 +40,7 @@ const now = Date.now();
 const orders = Array.from({ length: COUNT }, () => {
 	const state = pick(statePool);
 	const chosen = new Set();
-	const itemCount = 1 + Math.floor(Math.random() * 3);
+	const itemCount = 1 + Math.floor(Math.random() * Math.min(3, menus.length));
 	while (chosen.size < itemCount) chosen.add(pick(menus));
 	const products = [...chosen].map((menu) => {
 		const quantity = 1 + Math.floor(Math.random() * 3);
