@@ -16,7 +16,7 @@ Biggest risks, in order:
 2. **Multi-tenancy is application-only and leaky** — global customer phone, an unchecked cross-tenant recipe write (`inventory/route.ts:30–41`), and a cross-tenant AI menu read (`chat/route.ts:27–30`).
 3. **Stock handling can drift** — session-less compensation (`inventory.ts:48`), events published before commit (`order/place/route.ts:53,63,67–69`), and a regex-based non-transactional fallback (`order/place/route.ts:70–73`).
 4. **`restore-demo.mjs` is destructive** — deletes 10 collections then restores only 5 (`restore-demo.mjs:25–27` vs `:34–66`).
-5. **Test suite is shallow and partly broken** — 9 test files, ~9% of modules directly touched; `vitest.config.ts` was git-ignored and untracked; `test:ui` and `test:debug` scripts were invalid.
+5. **Test suite is shallow and partly broken** — 12 test files, ~9% of modules directly touched; `vitest.config.ts` was git-ignored and untracked; `test:ui` and `test:debug` scripts were invalid.
 6. **Finance page crashes on any API error** and key metrics are arithmetically incomplete (`Finance.tsx:84,121,162,177`; `finance/route.ts:30,59,66`).
 
 **Exact next steps:** (1) fix customer authentication + cross-tenant checks (P0); (2) add server-side dashboard guard, `fetcher` error handling, and stock-transaction correctness (P1); (3) repair the test harness with path aliases and DB-backed tests before refactoring anything else; (4) only then add missing CRUD and payment/OTP features.
@@ -57,7 +57,7 @@ Biggest risks, in order:
 | Customer QR scan + same-site validation | **Complete** | `ScannerClient.tsx:18–20,35–41` same-site hostname + reserved-path guard + non-empty `table` param; table existence enforced downstream (`OrderPage.tsx:46`, `authHelper.ts:86`) |
 | Restaurant page, theme injection, SEO metadata, JSON-LD | **Complete** | `[restaurant]/layout.tsx:7–14`, `page.tsx:23–62`, `metadata.ts:18–43` |
 | Menu fetch, search, category filter | **Complete** | `OrderPage.tsx:43–51` memo filter (hidden excluded); category normalized only after profile loads, no redundant write (`:135–141`); search initialized from URL + first-run guard so deep links survive (`:37,142–149`); empty state (`:209–213`); fetch error fallback (`:156,226–227`) |
-| Cart + quantity controls | **Partial** | `OrderPage.tsx:86,89` mutates SWR cache; `QuantityButton.tsx:15,25` div-only |
+| Cart + quantity controls | **Complete** | Copy-on-write helpers `utils/helper/cart.ts:3–13`; `OrderPage.tsx:92–98` uses functional updates (no SWR mutation); `QuantityButton.tsx:18,28` native buttons with aria-labels/aria-live; `CartPage.tsx:100–121` bill-summary button with `aria-expanded`; `utils/helper/cart.test.ts` |
 | Order placement (stock reserve, transaction, publish) | **Partial** | `order/place/route.ts:12–99`, `inventory.ts:39–60` (publish moved after commit; regex fallback removed) |
 | Order cancellation + stock release | **Partial** | `order/cancel/route.ts:12–34`; no rejection notice to customer |
 | Admin login/logout | **Complete** | `LoginSection.tsx:38–76`, `logout/page.tsx:9–27` |
@@ -79,7 +79,7 @@ Biggest risks, in order:
 | SEO: metadata, robots, sitemap, manifest, OG images, JSON-LD | **Partial** | `manifest.ts:13–16` icons 404; `sitemap.ts:6–25` DB query at build time (now marked dynamic — see post-audit note) |
 | Seed/demo scripts | **Partial** | `seed.mjs` coherent but validation-free; `restore-demo.mjs` non-destructive (deletes only restored collections) |
 
-**26 API endpoints** — no handler is fully orphaned; all `/api/admin/**` call an auth guard. Full inventory in §9.
+**26 API endpoints** — no handler is fully orphaned; all `/api/admin/**` call an auth guard. Full inventory in 9.
 
 ---
 
@@ -229,7 +229,7 @@ Biggest risks, in order:
 - **Priority P2** — **Status: Partial.**
 
 ### P2-6 — Accessibility gaps
-- **Evidence:** `QuantityButton.tsx:15,25`, `CartPage.tsx:100–105`, `Collapsible.tsx:14`, `Navbar.tsx:8,12,21` use clickable `div`s; `Modal.tsx:11–19` and `SideSheet.tsx:12–23` lack `role="dialog"`, `aria-modal`, focus trap, and Escape handling; `MessageList.tsx:14–76` lacks `role="log"`/`aria-live`; `MenuCard.tsx:42` + SCSS hide add-to-cart via CSS only.
+- **Evidence:** `Collapsible.tsx:14`, `Navbar.tsx:8,12,21` still use clickable `div`s; `Modal.tsx:11–19` and `SideSheet.tsx:12–23` lack `role="dialog"`, `aria-modal`, focus trap, and Escape handling; `MessageList.tsx:14–76` lacks `role="log"`/`aria-live`; `MenuCard.tsx:42` + SCSS hide add-to-cart via CSS only. **Fixed:** cart quantity controls `QuantityButton.tsx:18,28` and the bill-summary toggle `CartPage.tsx:100–121` are now native buttons with contextual `aria-label`s, `aria-live` quantity, disabled decrease at 0, `aria-expanded`, and `:focus-visible` styling.
 - **Why:** Keyboard and screen-reader users cannot operate core cart/catalog controls.
 - **Fix:** Convert to `<button>`; add dialog semantics, focus trap, Escape; `aria-live="polite"` on messages.
 - **Priority P2** — **Status: Partial.**
@@ -240,7 +240,7 @@ Biggest risks, in order:
 - **Priority P2** — **Status: Mixed.**
 
 ### P2-8 — Dead / no-op / placeholder UI
-- **Evidence:** `CartPage.tsx:129` "Proceed to Pay" → `placeOrder([])` → 400; `CartPage.tsx:84` `setExpand={() => {}}`; `UserLogin.tsx` `signOTP` has no OTP; `Admin.tsx:15,23` never-resolving default promises; `Admin.tsx:35–36` unused `_tab`/`_subTab`; `page.tsx:76` unused `searchParams`; `Restaurant.tsx:19` exposed but unread `error`; `NavTopBar.tsx:43–52` props unused by `PageContainer.tsx:33`; `logout/page.tsx:12–19,24` unauthenticated users see permanent spinner; low-stock alerts never cleared (`KitchenDisplay.tsx:83–86,99–105`); `OrderPage.tsx:86,89` mutates SWR-cached objects; `OrderPage.tsx:138–141` clears `?category=` on first load.
+- **Evidence:** `CartPage.tsx:129` "Proceed to Pay" → `placeOrder([])` → 400; `CartPage.tsx:84` `setExpand={() => {}}`; `UserLogin.tsx` `signOTP` has no OTP; `Admin.tsx:15,23` never-resolving default promises; `Admin.tsx:35–36` unused `_tab`/`_subTab`; `page.tsx:76` unused `searchParams`; `Restaurant.tsx:19` exposed but unread `error`; `NavTopBar.tsx:43–52` props unused by `PageContainer.tsx:33`; `logout/page.tsx:12–19,24` unauthenticated users see permanent spinner; low-stock alerts never cleared (`KitchenDisplay.tsx:83–86,99–105`); `OrderPage.tsx:138–141` clears `?category=` on first load.
 - **Priority P2** — **Status: Broken/Partial.**
 
 ### P3-1 — Theme does not persist reliably
@@ -278,9 +278,9 @@ Biggest risks, in order:
 
 ## 8. Testing & Quality
 
-**What exists** (9 files, 34 `it` cases, no `.skip`/`.only`): `common.test.ts` (email/HTML escaping helpers), `admin/routes.test.ts` (tenant scoping, kitchen 403, item toggle/hold/rush/note), `reviews/route.test.ts` (GET scope, 401, cross-tenant 403, validation, upsert args), `admin/kitchen/route.test.ts`, `admin/avatar/route.test.ts`, `admin/profile/route.test.ts`, `order/cancel/route.test.ts`, `order/place/__tests__/stock.test.ts`, `utils/database/__tests__/indexes.test.ts` (required index declarations).
+**What exists** (12 files, 40 `it` cases, no `.skip`/`.only`): `common.test.ts` (email/HTML escaping helpers), `utils/helper/cart.test.ts` (copy-on-write add/increment/decrement/remove), `admin/routes.test.ts` (tenant scoping, kitchen 403, item toggle/hold/rush/note), `reviews/route.test.ts` (GET scope, 401, cross-tenant 403, validation, upsert args), `admin/kitchen/route.test.ts`, `admin/avatar/route.test.ts`, `admin/profile/route.test.ts`, `admin/finance/route.test.ts`, `admin/inventory/route.test.ts`, `order/cancel/route.test.ts`, `order/place/__tests__/stock.test.ts`, `utils/database/__tests__/indexes.test.ts` (required index declarations).
 
-**Coverage:** ~8 of 26 API route files (≈31%) and ~13 of 147 TS/TSX modules (≈9%) directly touched. No coverage provider configured.
+**Coverage:** ~9 of 26 API route files (≈35%) and ~14 of 151 TS/TSX modules (≈9%) directly touched. No coverage provider configured.
 
 **Critical untested paths:** entire AI stack, realtime bus/SSE, auth providers and JWT callbacks, all SEO generators, contexts, finance math, inventory, menu, staff, order state machine, theme persistence, logout, any DB-backed behavior.
 
@@ -364,8 +364,8 @@ Auth guards: **every** `/api/admin/**` route calls one; `admin/order`, `admin/or
 16. Decimal money, currency field, bounded tax, single rounding rule.
 17. AI prompt hardening; remove fabricated-nutrition directive; cap/stream input.
 18. Remove stale account cache; centralize error parsing/ObjectId validation/logging.
-19. Accessibility: buttons, dialog semantics, focus trap, `aria-live`.
-20. Remove dead UI ("Proceed to Pay", `setExpand`, `signOTP`, unused props); fix cart cache mutation and `?category=` reset.
+19. Accessibility: buttons, dialog semantics, focus trap, `aria-live`. — **Partial** (cart controls fixed; dialogs/nav/chat live region open).
+20. Remove dead UI ("Proceed to Pay", `setExpand`, `signOTP`, unused props); fix cart cache mutation and `?category=` reset. — **Partial** (cart cache mutation fixed; rest open).
 21. SEO: icons, SITE_URL validation, dynamic sitemap, security headers.
 
 ### P3 — Optional enhancements
@@ -375,7 +375,7 @@ Auth guards: **every** `/api/admin/**` route calls one; `admin/order`, `admin/or
 
 ## Verified vs Assumptions
 
-**Verified (source):** every `file:line` citation above, 26-endpoint inventory, 12-model schema, 34 test cases, missing icons, git-ignored Vitest config, destructive restore script, original no-index grep result, auth flow code, state machine code.
+**Verified (source):** every `file:line` citation above, 26-endpoint inventory, 12-model schema, 40 test cases, missing icons, git-ignored Vitest config, destructive restore script, original no-index grep result, auth flow code, state machine code.
 
 **Assumptions / Unverified:** runtime index creation against an existing DB (index build failures, legacy indexes, dirty data); MongoDB transaction-fallback and `WriteConflict` behavior; NextAuth v4 error redaction and default cookie settings; multi-instance SSE event loss; sitemap build-time caching (now mitigated); theme persistence after reload; provider model-ID validity; exploitability of phone-only login in the deployed environment. None of these were executed (read-only audit).
 
@@ -396,3 +396,11 @@ After the audit, contributor-facing setup work changed only tooling, docs, and o
 - **P0-2 resolved:** explicit startup index creation, tenant-scoped menu/kitchen uniques, and tenant-filter indexes; 34 tests, typecheck, and build pass. Live-DB index build remains Unverified.
 
 P0-2 is now fixed; all other P0/P1 application findings above remain open. The report is a point-in-time audit; re-run it after P0/P1 fixes land.
+
+## Post-audit fix note (2026-12-09) — cart immutability + cart control accessibility
+
+- **Cart mutation fixed:** add/increment/decrement now go through copy-on-write helpers (`src/utils/helper/cart.ts:3–13`) called from functional state updates (`OrderPage.tsx:92–98`). Menu objects reachable from the `useRestaurant` SWR cache are no longer mutated, and the handlers no longer depend on a stale `selectedProducts` closure. Covered by `src/utils/helper/cart.test.ts` (new-item copy, increment, decrement-to-remove, unknown item).
+- **Controls accessible:** `QuantityButton.tsx:18,28` are native `<button type="button">` elements with contextual `aria-label`s (`Add <item> to cart`, `Increase/Decrease <item> quantity`), `aria-live="polite"` quantity, disabled decrease at quantity 0, and `:focus-visible` styling (`quantityButton.scss`). Labels are passed from `MenuCard.tsx:81` and `ItemCard.tsx:43`.
+- **Bill summary accessible:** `CartPage.tsx:100–121` toggle is a native button with `aria-expanded`; button resets and `:focus-visible` added in `cartPage.scss`.
+- **Verification:** `pnpm test` 40/40 (12 files), `tsc --noEmit` clean, new files pass Biome/Ultracite. Repo-wide `pnpm check` still reports pre-existing lint debt (~829 diagnostics) unrelated to this change. Keyboard and visual behavior were verified manually only; no component/E2E harness (no jsdom/RTL) was added.
+- **Still open from P2-6:** dialogs (`Modal`, `SideSheet`) lack dialog semantics/focus trap/Escape, `Collapsible`/`Navbar` remain clickable `div`s, chat log has no live region, and add-to-cart is still CSS-hidden (not unmounted) for `restrictOrder`.
