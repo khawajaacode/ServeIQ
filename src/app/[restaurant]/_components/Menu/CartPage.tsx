@@ -97,12 +97,14 @@ const CartPage = (props: TCartPageProps) => {
 			<div className={`cartCheckout ${bottomBarActive ? "active" : ""}`}>
 				<div className="checkoutHeader">
 					{approvedProducts && (
-						<div
+						<button
+							aria-expanded={bottomBarActive}
 							className="orderTotal"
 							onClick={() => {
 								setShowTaxSummary(false);
 								setBottomBarActive((v) => !v);
 							}}
+							type="button"
 						>
 							{bottomBarActive ? (
 								<h5>
@@ -115,7 +117,7 @@ const CartPage = (props: TCartPageProps) => {
 									{order?.orderTotal && <span className="plusTaxes"> + PKR {order?.taxTotal} Tax</span>}
 								</>
 							)}
-						</div>
+						</button>
 					)}
 					<div className="cartAction">
 						<Button

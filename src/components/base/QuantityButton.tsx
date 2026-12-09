@@ -4,27 +4,30 @@ import { Icon } from "xtreme-ui";
 import "./quantityButton.scss";
 
 const QuantityButton = (props: TQuantityButtonProps) => {
-	const { className, disabled, filled, quantity, increaseQuantity, decreaseQuantity } = props;
+	const { className, disabled, filled, label, quantity, increaseQuantity, decreaseQuantity } = props;
 
 	const classList = clsx("quantityButton", className, disabled && "disabled", filled && "filled", quantity && "quantityValue");
+	const itemLabel = label ?? "item";
+	const increaseLabel = quantity ? `Increase ${itemLabel} quantity` : `Add ${itemLabel} to cart`;
+	const decreaseLabel = `Decrease ${itemLabel} quantity`;
 
 	return (
 		<div className={classList}>
 			<div className="hiddenContainer">
-				{!props.disabled && (
-					<div className="quantity decrease" onClick={decreaseQuantity}>
+				{!disabled && (
+					<button aria-label={decreaseLabel} className="quantity decrease" disabled={quantity === 0} onClick={decreaseQuantity} type="button">
 						<Icon code="2d" type="solid" />
-					</div>
+					</button>
 				)}
 				<div className="value">
 					{disabled && <Icon code="f00d" />}
-					<p>{quantity || "0"}</p>
+					<p aria-live="polite">{quantity || "0"}</p>
 				</div>
 			</div>
 			{!disabled && (
-				<div className="quantity increase" onClick={increaseQuantity}>
+				<button aria-label={increaseLabel} className="quantity increase" onClick={increaseQuantity} type="button">
 					{quantity ? <Icon code="2b" style={{ "--iconSize": "16px" }} type="solid" /> : "Add"}
-				</div>
+				</button>
 			)}
 		</div>
 	);
@@ -38,5 +41,6 @@ interface TQuantityButtonProps {
 	disabled?: boolean;
 	filled?: boolean;
 	increaseQuantity: () => void;
+	label?: string;
 	quantity: number;
 }

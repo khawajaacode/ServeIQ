@@ -39,11 +39,21 @@
 
 			.orderTotal {
 				height: 100%;
+				padding: 6px 0 0;
 				font-size: 16px;
-				padding-top: 6px;
 				font-variation-settings: 'wdth' 75, 'wght' 500;
 				flex: 1;
 				cursor: pointer;
+				background: none;
+				border: 0;
+				color: inherit;
+				font-family: inherit;
+				text-align: left;
+
+				&:focus-visible {
+					outline: 2px solid hsl(var(--colorBrandPrimary));
+					outline-offset: 2px;
+				}
 
 				h5 {
 					font-size: 23px;

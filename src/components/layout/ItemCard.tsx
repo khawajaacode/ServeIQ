@@ -40,6 +40,7 @@ const ItemCard = (props: TItemCardProps) => {
 									className="addToCart"
 									decreaseQuantity={() => decreaseQuantity?.(item)}
 									increaseQuantity={() => increaseQuantity?.(item)}
+									label={item.name}
 									quantity={item.quantity}
 								/>
 							)}

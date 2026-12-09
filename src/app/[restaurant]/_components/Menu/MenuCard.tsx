@@ -78,6 +78,7 @@ const MenuCard = (props: TMenuCardProps) => {
 								decreaseQuantity={() => props.decreaseQuantity(item)}
 								filled
 								increaseQuantity={() => props.increaseQuantity(item)}
+								label={item.name}
 								quantity={quantity}
 							/>
 						</div>
