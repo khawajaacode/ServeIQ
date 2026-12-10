@@ -36,6 +36,9 @@ export default function PageContainer() {
 				{
 					{
 						orders: <Orders onScroll={onScroll} />,
+						menu: <Settings onScroll={onScroll} subTab="menu" />,
+						inventory: <Settings onScroll={onScroll} subTab="inventory" />,
+						staff: <Settings onScroll={onScroll} subTab="staff" />,
 						finance: <Finance onScroll={onScroll} />,
 						settings: <Settings onScroll={onScroll} />,
 					}[tab]

@@ -18,10 +18,7 @@ const subNavItems = {
 	],
 	settings: [
 		{ label: "account", route: "account" },
-		{ label: "menu", route: "menu" },
 		{ label: "tables", route: "tables" },
-		{ label: "inventory", route: "inventory" },
-		{ label: "staff", route: "staff" },
 	],
 } as Record<string, Array<{ label: string; route: string }>>;
 

@@ -8,9 +8,9 @@ import TableEditor from "./TableEditor";
 import "./settings.scss";
 
 const Settings = (props: TSettingsProps) => {
-	const { onScroll } = props;
+	const { onScroll, subTab: fixedSubTab } = props;
 	const queryParams = useSearchParams();
-	const subTab = queryParams.get("subTab") ?? "";
+	const subTab = fixedSubTab ?? queryParams.get("subTab") ?? "";
 
 	return (
 		<div className="settings" onScroll={onScroll}>
@@ -33,4 +33,5 @@ export default Settings;
 
 export interface TSettingsProps {
 	onScroll: (event: UIEvent<HTMLDivElement>) => void;
+	subTab?: string;
 }
