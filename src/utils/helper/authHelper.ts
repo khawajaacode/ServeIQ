@@ -126,7 +126,12 @@ export const authOptions: AuthOptions = {
 			}
 
 			if (account?.provider === "customer" && user) {
-				token.user = user._doc;
+				const { customer, restaurant } = user._doc;
+				token.user = {
+					customer: { _id: customer?._id, fname: customer?.fname, lname: customer?.lname, phone: customer?.phone },
+					restaurant: { name: restaurant?.name, table: restaurant?.table, username: restaurant?.username },
+					role: "customer",
+				};
 			}
 			return token;
 		},
