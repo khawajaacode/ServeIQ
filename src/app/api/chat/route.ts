@@ -9,22 +9,27 @@ const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 2000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
-const REC_PATTERN = /<<<REC:?(.*?)>>>/;
+const REC_PATTERN = /<<<REC:?(.*?)>>>/g;
 const rateLimits = new Map<string, { count: number; resetAt: number }>();
+// shortcut: in-memory rate limit is per-instance; on serverless/multi-instance deploys
+// back it with a shared store (Redis) keyed by the same rate key with TTL = RATE_LIMIT_WINDOW_MS.
+export const clearRateLimits = () => rateLimits.clear();
 
 const isValidMessages = (messages: unknown): messages is { role: "user" | "assistant"; content: string }[] =>
 	Array.isArray(messages) &&
 	messages.length > 0 &&
 	messages.length <= MAX_MESSAGES &&
-	messages.every(
-		(m) =>
-			m &&
-			typeof m === "object" &&
-			["user", "assistant"].includes((m as { role?: unknown }).role as string) &&
-			typeof (m as { content?: unknown }).content === "string" &&
-			(m as { content: string }).content.trim().length > 0 &&
-			(m as { content: string }).content.length <= MAX_MESSAGE_LENGTH
-	);
+	messages.every((m) => {
+		const mm = m as { role?: unknown; content?: unknown };
+		return (
+			mm &&
+			typeof mm === "object" &&
+			["user", "assistant"].includes(mm.role as string) &&
+			typeof mm.content === "string" &&
+			mm.content.trim().length > 0 &&
+			mm.content.length <= MAX_MESSAGE_LENGTH
+		);
+	});
 
 const isRateLimited = (key: string, now = Date.now()) => {
 	if (rateLimits.size > 1000) {
@@ -41,15 +46,21 @@ const isRateLimited = (key: string, now = Date.now()) => {
 };
 
 const parseRecommendations = (rawText: string, menuMap: Map<string, TMenu>) => {
-	const match = rawText.match(REC_PATTERN);
-	if (!match) return { text: rawText, toolResults: [] as TMenu[][] };
+	const recBlocks = Array.from(rawText.matchAll(REC_PATTERN));
+	if (!recBlocks.length) return { text: rawText, toolResults: [] as TMenu[][] };
 
-	const text = rawText.replace(match[0], "").trim();
+	let text = rawText;
+	for (const match of recBlocks) text = text.replace(match[0], "").trim();
+
 	const toolResults: TMenu[][] = [];
 	try {
-		const names = JSON.parse(match[1]);
-		if (Array.isArray(names)) {
-			const found = names.map((n: string) => menuMap.get(n.toLowerCase())).filter((i): i is TMenu => !!i);
+		for (const match of recBlocks) {
+			const names = JSON.parse(match[1]);
+			if (!Array.isArray(names)) continue;
+			const found = names
+				.filter((n): n is string => typeof n === "string")
+				.map((n) => menuMap.get(n.toLowerCase()))
+				.filter((i): i is TMenu => !!i);
 			if (found.length) toolResults.push(found);
 		}
 	} catch (error) {

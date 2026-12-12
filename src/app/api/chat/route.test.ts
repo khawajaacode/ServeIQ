@@ -9,16 +9,20 @@ vi.mock("#utils/helper/authHelper", () => ({ authOptions: {} }));
 vi.mock("#utils/database/helper/account", () => ({ getRestaurantData }));
 vi.mock("#utils/ai/switcher", () => ({ smartGenerateText }));
 
+let clearRateLimits: (() => void) | undefined;
+
 const post = (body: unknown) =>
-	import("./route").then(({ POST }) =>
-		POST(new Request("http://localhost/api/chat", { body: typeof body === "string" ? body : JSON.stringify(body), method: "POST" }))
-	);
+	import("./route").then(({ POST, clearRateLimits: crl }) => {
+		clearRateLimits = crl;
+		return POST(new Request("http://localhost/api/chat", { body: typeof body === "string" ? body : JSON.stringify(body), method: "POST" }));
+	});
 
 const validMessages = [{ content: "What is on the menu?", role: "user" }];
 
 describe("chat route", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		clearRateLimits?.();
 		getServerSession.mockResolvedValue({
 			customer: { _id: "cust-1", fname: "Ali" },
 			restaurant: { table: "1", username: "empire" },
