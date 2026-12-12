@@ -4,10 +4,15 @@ const requireAdminSession = vi.fn();
 const requireStaffSession = vi.fn();
 const tableSave = vi.fn();
 const Tables = vi.fn().mockImplementation(() => ({ save: tableSave }));
+const dbSession = { id: "db-session" };
 const orderFind = vi.fn();
 const orderFindById = vi.fn();
+const orderFindByIdSession = vi.fn();
 const orderUpdateOne = vi.fn();
 const orderSave = vi.fn();
+const getStockRequirements = vi.fn();
+const releaseStock = vi.fn();
+const withTransaction = vi.fn();
 const publish = vi.fn();
 let kitchenOrder: {
 	_id: string;
@@ -34,7 +39,8 @@ vi.mock("#utils/database/models/order", () => ({
 	Orders: { find: orderFind, findById: orderFindById, updateOne: orderUpdateOne },
 }));
 vi.mock("#utils/database/helper/order", () => ({ flattenOrderProducts: (order: unknown) => order }));
-vi.mock("#utils/database/helper/inventory", () => ({ getStockRequirements: vi.fn(), releaseStock: vi.fn() }));
+vi.mock("#utils/database/helper/inventory", () => ({ getStockRequirements, releaseStock }));
+vi.mock("#utils/database/transaction", () => ({ withTransaction }));
 vi.mock("#utils/realtime/bus", () => ({ publish }));
 
 describe("admin table and kitchen route scoping", () => {
@@ -58,8 +64,13 @@ describe("admin table and kitchen route scoping", () => {
 			state: "preparing",
 			stockReserved: false,
 		};
-		orderFindById.mockResolvedValue(kitchenOrder);
+		orderFindById.mockReturnValue({ session: orderFindByIdSession });
+		orderFindByIdSession.mockResolvedValue(kitchenOrder);
+		orderSave.mockResolvedValue(undefined);
 		orderUpdateOne.mockResolvedValue({ matchedCount: 1 });
+		getStockRequirements.mockResolvedValue([{ ingredientID: "ing-1", quantity: 1 }]);
+		releaseStock.mockResolvedValue(undefined);
+		withTransaction.mockImplementation((op: (session: unknown) => Promise<unknown>) => op(dbSession));
 	});
 
 	it("scopes table creation to the authenticated restaurant", async () => {
@@ -90,7 +101,12 @@ describe("admin table and kitchen route scoping", () => {
 		const post = (body: Record<string, unknown>) => POST(new Request("http://localhost/api/admin/order/action", { body: JSON.stringify(body), method: "POST" }));
 
 		expect((await post({ action: "itemToggle", orderID: "order-1", productIndex: 0 })).status).toBe(200);
-		expect(orderUpdateOne).toHaveBeenCalledWith({ _id: "order-1", "products._id": "product-1" }, { $set: { "products.$.prepared": true } });
+		expect(orderFindByIdSession).toHaveBeenCalledWith(dbSession);
+		expect(orderUpdateOne).toHaveBeenCalledWith(
+			{ _id: "order-1", state: { $in: ["active", "preparing", "ready"] }, "products._id": "product-1" },
+			{ $set: { "products.$.prepared": true } },
+			{ session: dbSession }
+		);
 		expect(publish).toHaveBeenCalledWith("restaurant-a", "order.updated", { orderID: "order-1" });
 		expect((await post({ action: "hold", orderID: "order-1" })).status).toBe(200);
 		expect(kitchenOrder.held).toBe(true);
@@ -112,5 +128,98 @@ describe("admin table and kitchen route scoping", () => {
 		expect((await post({ action: "itemToggle", orderID: "order-1", productIndex: 1 })).status).toBe(400);
 		expect((await post({ action: "rejectOnActive", orderID: "order-1" })).status).toBe(200);
 		expect(kitchenOrder.state).toBe("reject");
+	});
+
+	it("releases stock inside a transaction on full and partial admin reject", async () => {
+		requireStaffSession.mockResolvedValue({ role: "admin", username: "restaurant-a" });
+		const { POST } = await import("./order/action/route");
+		const post = (action: string) => POST(new Request("http://localhost/api/admin/order/action", { body: JSON.stringify({ action, orderID: "order-1" }), method: "POST" }));
+
+		kitchenOrder.stockReserved = true;
+		expect((await post("reject")).status).toBe(200);
+		expect(kitchenOrder.products).toEqual([{ _id: "product-1", adminApproved: true, prepared: false }]);
+		expect(kitchenOrder.state).toBe("preparing");
+		expect(kitchenOrder.stockReserved).toBe(true);
+		expect(getStockRequirements).toHaveBeenCalledWith("restaurant-a", [{ _id: "product-2", adminApproved: false, prepared: false }], dbSession);
+		expect(releaseStock).toHaveBeenCalledWith("restaurant-a", [{ ingredientID: "ing-1", quantity: 1 }], dbSession);
+		expect(orderSave).toHaveBeenCalledWith({ session: dbSession });
+
+		vi.clearAllMocks();
+		kitchenOrder.products = [{ _id: "product-2", adminApproved: false, prepared: false }];
+		kitchenOrder.stockReserved = true;
+		kitchenOrder.state = "active";
+		expect((await post("reject")).status).toBe(200);
+		expect(kitchenOrder.state).toBe("reject");
+		expect(kitchenOrder.stockReserved).toBe(false);
+		expect(getStockRequirements).toHaveBeenCalledWith("restaurant-a", [{ _id: "product-2", adminApproved: false, prepared: false }], dbSession);
+		expect(releaseStock).toHaveBeenCalledWith("restaurant-a", [{ ingredientID: "ing-1", quantity: 1 }], dbSession);
+		expect(orderSave).toHaveBeenCalledWith({ session: dbSession });
+		expect(publish).toHaveBeenCalledWith("restaurant-a", "order.updated", { orderID: "order-1" });
+	});
+
+	it("does not publish when transaction fails on reject or itemToggle", async () => {
+		requireStaffSession.mockResolvedValue({ role: "admin", username: "restaurant-a" });
+		const { POST } = await import("./order/action/route");
+		const post = (body: Record<string, unknown>) => POST(new Request("http://localhost/api/admin/order/action", { body: JSON.stringify(body), method: "POST" }));
+
+		kitchenOrder.stockReserved = true;
+		releaseStock.mockRejectedValueOnce(new Error("tx failed"));
+		expect((await post({ action: "rejectOnActive", orderID: "order-1" })).status).toBe(500);
+		expect(orderSave).not.toHaveBeenCalled();
+		expect(publish).not.toHaveBeenCalled();
+
+		orderUpdateOne.mockRejectedValueOnce(new Error("tx failed"));
+		kitchenOrder.state = "preparing";
+		expect((await post({ action: "itemToggle", orderID: "order-1", productIndex: 0 })).status).toBe(500);
+		expect(publish).not.toHaveBeenCalled();
+	});
+
+	it("rejects every action on terminal orders", async () => {
+		requireStaffSession.mockResolvedValue({ role: "admin", username: "restaurant-a" });
+		const { POST } = await import("./order/action/route");
+		const post = (body: Record<string, unknown>) => POST(new Request("http://localhost/api/admin/order/action", { body: JSON.stringify(body), method: "POST" }));
+
+		for (const state of ["complete", "reject", "cancel"]) {
+			kitchenOrder.state = state;
+			for (const action of ["accept", "preparing", "ready", "complete", "reject", "rejectOnActive", "hold", "unhold", "rush", "normal", "note"]) {
+				expect((await post({ action, orderID: "order-1" })).status).toBe(409);
+			}
+			expect((await post({ action: "itemToggle", orderID: "order-1", productIndex: 0 })).status).toBe(409);
+		}
+
+		expect(orderSave).not.toHaveBeenCalled();
+		expect(orderUpdateOne).not.toHaveBeenCalled();
+		expect(releaseStock).not.toHaveBeenCalled();
+		expect(publish).not.toHaveBeenCalled();
+	});
+
+	it("enforces the order lifecycle and rejects repeated or backwards transitions", async () => {
+		requireStaffSession.mockResolvedValue({ role: "admin", username: "restaurant-a" });
+		const { POST } = await import("./order/action/route");
+		const post = (action: string) => POST(new Request("http://localhost/api/admin/order/action", { body: JSON.stringify({ action, orderID: "order-1" }), method: "POST" }));
+
+		kitchenOrder.state = "active";
+		expect((await post("preparing")).status).toBe(200);
+		expect(kitchenOrder.state).toBe("preparing");
+		expect((await post("preparing")).status).toBe(409);
+		expect((await post("ready")).status).toBe(200);
+		expect(kitchenOrder.state).toBe("ready");
+		expect((await post("preparing")).status).toBe(409);
+		expect((await post("complete")).status).toBe(200);
+		expect(kitchenOrder.state).toBe("complete");
+		expect((await post("complete")).status).toBe(409);
+	});
+
+	it("only accepts orders that are still active", async () => {
+		requireStaffSession.mockResolvedValue({ role: "admin", username: "restaurant-a" });
+		const { POST } = await import("./order/action/route");
+		const post = (action: string) => POST(new Request("http://localhost/api/admin/order/action", { body: JSON.stringify({ action, orderID: "order-1" }), method: "POST" }));
+
+		kitchenOrder.state = "active";
+		expect((await post("accept")).status).toBe(200);
+		expect(kitchenOrder.products.every(({ adminApproved }) => adminApproved)).toBe(true);
+
+		kitchenOrder.state = "preparing";
+		expect((await post("accept")).status).toBe(409);
 	});
 });
