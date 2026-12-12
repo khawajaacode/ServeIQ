@@ -45,7 +45,7 @@ pnpm install
 Create `.env.local` in the project root:
 
 ```dotenv
-MONGODB_URI=mongodb://localhost:27017/serveiq
+MONGODB_URI=mongodb://localhost:27017/serveiq?replicaSet=rs0
 NEXTAUTH_SECRET=replace-with-a-long-random-secret
 NEXTAUTH_URL=http://localhost:3000
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
@@ -69,7 +69,7 @@ omitted, so set it for correct metadata, robots, and sitemap links. Never commit
 docker compose up -d
 ```
 
-Alternatively, point `MONGODB_URI` at a MongoDB Atlas cluster.
+This starts MongoDB as a single-node replica set (`rs0`, required for transactions), so your local `.env.local` `MONGODB_URI` must include `?replicaSet=rs0`. Warning: `docker compose down -v` destroys the local database volume and all data. Alternatively, point `MONGODB_URI` at a MongoDB Atlas cluster.
 
 ### Run in development
 
