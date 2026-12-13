@@ -1,6 +1,6 @@
 import { useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { createContext, type ReactNode, useEffect, useState } from "react";
+import { createContext, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "react-toastify";
 import useSWR from "swr";
 
@@ -34,9 +34,25 @@ export const AdminProvider = ({ children }: TAdminProviderProps) => {
 	const params = useSearchParams();
 	const _tab = params.get("tab");
 	const _subTab = params.get("subTab");
-	const { data: { profile, menus = [], tables = [] } = {}, isLoading: profileLoading, mutate: profileMutate } = useSWR(isAdmin ? "/api/admin" : null, fetcher);
-	const { data: orderData = [], isLoading: orderLoading, mutate } = useSWR(isAdmin ? "/api/admin/order" : null, fetcher);
+	const {
+		data: { profile, menus = [], tables = [] } = {},
+		error: profileError,
+		isLoading: profileLoading,
+		mutate: profileMutate,
+	} = useSWR(isAdmin ? "/api/admin" : null, fetcher);
+	const { data: orderData = [], error: orderError, isLoading: orderLoading, mutate } = useSWR(isAdmin ? "/api/admin/order" : null, fetcher);
 	const [orderActionLoading, setOrderActionLoading] = useState(false);
+
+	const errorNotified = useRef(false);
+	useEffect(() => {
+		if (!(profileError || orderError)) {
+			errorNotified.current = false;
+			return;
+		}
+		if (errorNotified.current) return;
+		errorNotified.current = true;
+		toast.error("Unable to load dashboard data");
+	}, [profileError, orderError]);
 
 	const { orderRequest, orderActive, orderHistory } =
 		orderData?.reduce?.(
