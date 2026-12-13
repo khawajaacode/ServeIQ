@@ -40,7 +40,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const Finance = ({ onScroll }: TFinanceProps) => {
 	const subTab = useSearchParams().get("subTab") ?? "overview";
 	const [range, setRange] = useState<TRange>("week");
-	const { data, isLoading, mutate } = useSWR<TFinance>(`/api/admin/finance?range=${range}`, fetcher, { refreshInterval: 30_000 });
+	const { data, error, isLoading, mutate } = useSWR<TFinance>(`/api/admin/finance?range=${range}`, fetcher, { refreshInterval: 30_000 });
 	const [open, setOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [form, setForm] = useState({ amount: "", category: "ingredients", date: today(), title: "" });
@@ -61,7 +61,9 @@ const Finance = ({ onScroll }: TFinanceProps) => {
 			toast.success("Expense added");
 			setOpen(false);
 			setForm({ amount: "", category: "ingredients", date: today(), title: "" });
-			await mutate();
+			await mutate().catch(() => toast.error("Expense added, but the list could not be refreshed"));
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "Unable to add expense");
 		} finally {
 			setSaving(false);
 		}
@@ -75,12 +77,15 @@ const Finance = ({ onScroll }: TFinanceProps) => {
 			if (!response.ok) return toast.error((await response.json().catch(() => null))?.message ?? "Unable to delete expense");
 			toast.success("Expense deleted");
 			setDeleting(undefined);
-			await mutate();
+			await mutate().catch(() => toast.error("Expense deleted, but the list could not be refreshed"));
+		} catch (err) {
+			toast.error(err instanceof Error ? err.message : "Unable to delete expense");
 		} finally {
 			setSaving(false);
 		}
 	};
 
+	const loadFailure = error && !data ? <NoContent animationName="GhostNoContent" label="Unable to load finance" /> : null;
 	const maxDaily = Math.max(1, ...(data?.daily.map(({ sales }) => sales) ?? [0]));
 	const cards = data
 		? [
@@ -114,7 +119,7 @@ const Finance = ({ onScroll }: TFinanceProps) => {
 				</div>
 			</header>
 
-			{isLoading || !data ? (
+			{loadFailure ?? (isLoading || !data ? (
 				<Spinner fullpage label="Loading finance..." />
 			) : subTab === "expenses" ? (
 				<div className="financeBody">
@@ -193,7 +198,7 @@ const Finance = ({ onScroll }: TFinanceProps) => {
 						</article>
 					</div>
 				</div>
-			)}
+			))}
 
 			{open && (
 				<Modal open setOpen={(value) => !value && setOpen(false)}>
