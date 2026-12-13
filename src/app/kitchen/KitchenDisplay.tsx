@@ -43,6 +43,7 @@ export default function KitchenDisplay() {
 	const [loading, setLoading] = useState(true);
 	const [busy, setBusy] = useState<string>();
 	const [error, setError] = useState("");
+	const [alertError, setAlertError] = useState("");
 	const [lowStock, setLowStock] = useState<string[]>([]);
 	const [stateFilter, setStateFilter] = useState("all");
 	const [search, setSearch] = useState("");
@@ -97,12 +98,16 @@ export default function KitchenDisplay() {
 		if (session.data?.role !== "admin" && session.data?.role !== "kitchen") return;
 		let active = true;
 		fetch("/api/admin/inventory/alerts")
-			.then((response) => (response.ok ? response.json() : []))
+			.then((response) => {
+				if (!response.ok) throw new Error("Unable to load low-stock alerts");
+				return response.json();
+			})
 			.then((items: Array<{ name: string; stock: number; unit: string }>) => {
 				if (!(active && Array.isArray(items))) return;
 				setLowStock((current) => [...new Set([...current, ...items.map(({ name, stock, unit }) => `${name} (${stock} ${unit})`)])]);
 			})
-			.catch(() => undefined);
+			// shortcut: alerts load once per mount, add polling/retry if live stock accuracy matters.
+			.catch(() => active && setAlertError("Unable to load low-stock alerts"));
 		return () => {
 			active = false;
 		};
@@ -194,6 +199,7 @@ export default function KitchenDisplay() {
 			</div>
 			{error ? <p className="error">{error}</p> : null}
 			{lowStock.length ? <p className="error">Low stock: {lowStock.join(", ")}</p> : null}
+			{alertError ? <p className="error">{alertError}</p> : null}
 			{visibleOrders.length === 0 ? (
 				<p className="empty">No active orders.</p>
 			) : (
