@@ -1,7 +1,12 @@
 import type { ReadonlyURLSearchParams } from "next/navigation";
 import { NextResponse } from "next/server";
 
-export const fetcher = (url: string) => fetch(url).then((r) => r.json());
+export const fetcher = async (url: string) => {
+	const response = await fetch(url);
+	const data = await response.json().catch(() => undefined);
+	if (!response.ok) throw new Error(data?.message ?? `Request failed (${response.status})`);
+	return data;
+};
 export const CatchNextResponse = ({ message = "Something went wrong", status = 500 }: NextResponseError) => NextResponse.json({ message, status }, { status });
 
 export const scrollToSection = (section?: string) => {
