@@ -90,7 +90,7 @@ const Finance = ({ onScroll }: TFinanceProps) => {
 	const cards = data
 		? [
 				{ icon: "f0d6", label: "Sales (excl. tax)", value: money(data.sales) },
-				{ icon: "f201", label: "Net profit", tone: data.netProfit < 0 ? "loss" : "gain", value: money(data.netProfit) },
+				{ icon: "f201", label: "Net after recorded expenses", tone: data.netProfit < 0 ? "loss" : "gain", value: money(data.netProfit) },
 				{ icon: "f6d9", label: "Expenses", value: money(data.expenseTotal) },
 				{ icon: "f290", label: "Completed orders", value: String(data.orders) },
 				{ icon: "f080", label: "Average order", value: money(data.average) },
