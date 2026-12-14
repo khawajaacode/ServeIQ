@@ -65,8 +65,8 @@ export async function GET(req: Request) {
 			daily: daily.map(({ _id, sales }) => ({ date: _id, sales })),
 			expenseTotal,
 			expenses,
-			// shortcut: payroll treated as monthly fixed cost; prorating by range requires salary period tracking.
-			netProfit: sales + tax - expenseTotal - payrollTotal,
+			// Unpaid salaries are not expenses; the UI labels this "Net after recorded expenses".
+			netProfit: sales + tax - expenseTotal,
 			orders,
 			payroll: { headcount: payroll[0]?.headcount ?? 0, monthly: payrollTotal },
 			range,
