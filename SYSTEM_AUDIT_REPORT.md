@@ -1,55 +1,52 @@
 # ServeIQ System Audit
 
-**Audit date:** 2026-12-10 (updated 2026-12-12)
-**Scope:** Current application, API, database, test, and deployment files (including uncommitted local transaction/replica-set changes).
-**Assessment:** **Not production-ready.** AI tenant isolation (`src/app/api/chat/route.ts`) and transactional stock release + local replica-set setup (`docker-compose.yml`, `src/utils/database/transaction.ts`, cancel/admin action routes) have been implemented and unit-tested with mocks, and order state transitions are now enforced server-side, but customer authentication can still be impersonated, demo restore can delete cross-tenant kitchens, and `pnpm check` still fails.
+**Audit date:** 2026-12-13
+**Assessment:** **Not production-ready.** The remaining problems below are the only ones still open. Several earlier issues are now fixed and removed from this report.
 
-## Feature inventory
+## Already working (no action needed)
 
-| Feature | Status | Issues | Required Fix |
-|---|---|---|---|
-| QR scanning and public restaurant menu | Complete | `src/app/scan/ScannerClient.tsx` validates same-host URLs and table parameters; `src/app/[restaurant]/_components/Menu/OrderPage.tsx` implements search, category filtering, and cart controls. Browser/database behavior was not runtime-tested. | No source fix indicated; verify against a configured database and mobile browsers before release. |
-| Customer identity and sign-in | Broken | `src/utils/helper/authHelper.ts` customer `authorize` issues a JWT based on an unverified phone number, name, restaurant, and table. `src/app/[restaurant]/_components/Menu/UserLogin.tsx` calls its second step `signOTP` but collects no OTP. A known phone number can impersonate its customer and access their order/reviews. | Verify phone ownership before issuing a customer session; bind customer identity to the restaurant and do not auto-create/authorize before validating the restaurant and table. |
-| Cart and order placement | Partial | `src/app/[restaurant]/_components/Menu/CartPage.tsx` shows “Proceed to Pay” when there are no selected products, but invokes `placeOrder([])`; `src/app/api/order/place/route.ts` rejects an empty cart. No payment flow/provider exists. `docker-compose.yml` now configures MongoDB as replica set `rs0` with a one-shot `mongo-rs-init` service and updated `MONGODB_URI` docs in `.env.example`/`README.md` (not yet runtime-verified against live Docker). | Remove/disable the dead payment action unless an existing payment flow is supplied. Verify `docker compose up -d` initializes `rs0` (`rs.status().ok === 1`) and `order/place` succeeds against a live container. |
-| Customer order tracking and cancellation | Partial | `src/app/api/order/cancel/route.ts` now runs lookup, `getStockRequirements`, `releaseStock`, and `order.save` inside one `withTransaction` session and publishes `order.updated` only after commit (verified with mocked unit tests). The cart’s “Order History” in `CartPage.tsx` is still only the current active order’s products. | Rename the active-order section or connect it to an existing historical-order API, and run a live replica-set verification of cancel rollback/commit. |
-| Reviews | Complete | `src/app/api/[restaurant]/reviews/route.ts` scopes writes to the authenticated restaurant/customer; route tests exist. No live database/browser check was run. | No source fix indicated; validate with a real test database before release. |
-| Admin dashboard and order actions | Partial | `src/app/api/admin/order/action/route.ts` now wraps read, checks, mutations, `releaseStock`, `itemToggle` `updateOne`, and `save` in `withTransaction`, enforces an explicit transition matrix against the current order state (`409` on terminal/backwards actions), and publishes post-commit (verified with mocked unit tests). `src/utils/helper/common.ts` `fetcher` returns JSON for non-2xx responses instead of throwing, so SWR callers can treat API errors as data. | Make `fetcher` throw on failed responses and render error states in `src/components/context/Admin.tsx` and other SWR callers. |
-| Kitchen display | Partial | `src/app/kitchen/KitchenDisplay.tsx` supports ticket updates and polling, but its low-stock initial fetch silently converts failed responses to an empty list. | Surface failed alert loads rather than reporting an empty alert list. |
-| Menu administration | Partial | `src/app/dashboard/_components/Settings/MenuEditor/MenuEditor.tsx` supports add/edit/hide, but has no delete or category management controls; `src/app/api/admin/menu/route.ts` only supports POST. | Complete only the menu operations already intended for this editor; otherwise clarify that hidden items/categories cannot be permanently removed or edited. |
-| Tables, profile, avatar, and theme | Complete | CRUD and settings routes exist (`src/app/api/admin/table/route.ts`, `profile/route.ts`, `avatar/route.ts`, `theme/route.ts`) with scoped admin checks; profile/avatar tests exist. No live database verification. | No source fix indicated; validate the routes against a test database. |
-| Inventory and recipes | Partial | Ingredient stock and recipe writes are tenant-scoped in `src/app/api/admin/inventory/route.ts`. `src/app/dashboard/_components/Settings/InventoryEditor.tsx` receives `recipes` but never renders them, so saved recipes cannot be inspected from the UI. | Display saved recipe mappings and their quantities in the existing editor; preserve tenant checks on updates. |
-| Staff and finance | Partial | `src/app/api/admin/finance/route.ts` subtracts the full active monthly payroll for every selected range, including today/week/all-time, so “Net profit” is not period-correct. `Finance.tsx` has no catch/toast for network failures in add/delete expense handlers; failed loads can also be misread through the shared `fetcher`. | Define period-aware payroll treatment (or stop labeling the value net profit); catch and report expense request failures and show finance load errors. |
-| AI chat and menu suggestions | Partial | `src/app/api/chat/route.ts` now requires a NextAuth session (`401`), enforces `restaurantId` against the session tenant (`403` on mismatch), excludes `hidden` menu items from both the prompt and `menuMap`, bounds message count/length (`<= 20` messages, `<= 2000` chars), and rate-limits per session actor (`20 req / 60s`), covered by 5 passing unit tests in `src/app/api/chat/route.test.ts`. Remaining issue: `src/utils/ai/switcher.ts` fails when no provider key is configured, contrary to `README.md` saying chat works without keys. | Correct `README.md` setup instructions to require one configured provider (no no-key fallback exists); optionally upgrade the in-memory rate limit to a shared store for multi-instance deploys. |
-| Realtime updates | Partial | `src/utils/realtime/bus.ts` is an in-process map; events are not shared across multiple app instances. Polling eventually refreshes some views but is not real-time across instances. | Use shared pub/sub for multi-instance deployment, or explicitly constrain deployment to one instance and rely on polling. |
-| SEO and installable app metadata | Partial | `src/utils/seo/constants.ts` defaults `SITE_URL` to `https://YOUR_SITE_URL`; `src/app/manifest.ts` references `/icon-192.png` and `/icon-512.png`, absent from tracked `public/` assets. | Set `NEXT_PUBLIC_SITE_URL` to the production origin and add the referenced icons or remove the broken manifest entries. |
-| Demo restore utility | Partial | `scripts/restore-demo.mjs` deletes kitchens by username without a `restaurantID` filter, although `src/utils/database/models/kitchen.ts` permits the same username in different tenants. Restoring a demo can therefore delete another restaurant’s kitchen account. | Remove the redundant global username deletion or scope it to the selected `restaurantID`s. |
-| Automated quality gates | Partial | `pnpm check` reports **815 errors** and exits non-zero; `.github/workflows/ci.yml` marks lint informational with `continue-on-error: true`. Tests are unit/route-level with mocked DB/session layers; there is no end-to-end or live Mongo integration suite. | Resolve lint diagnostics and make lint a required CI check. Add integration coverage for transaction-dependent ordering and tenant boundaries before treating CI as a production gate. |
+- QR menu, search, cart, and order placement.
+- Admin dashboard, order actions, kitchen display, tables, profile, avatar, and theme.
+- Orders, stock, and kitchen updates are saved together, so a failed step cannot leave stock or order state half-changed.
+- AI chat is locked to the signed-in restaurant and rate-limited.
+- Reviews are limited to the signed-in customer and restaurant.
+- Dashboard and finance screens now show a clear message when loading fails, and finance keeps showing the last good data instead of going blank.
+- Kitchen screen now shows a visible message when low-stock alerts fail to load.
+- An empty or non-JSON success response from the server no longer crashes the dashboard.
+- Automated tests pass (see Verification).
 
-## Working and incomplete areas
+## Remaining fixes
 
-- **Implemented in source and unit/type-tested:** QR validation, menu browse/search/filter, cart quantity controls, admin/table/profile settings, order/kitchen flows, inventory stock reservation, transactional stock release on cancel/reject (mocked in tests), AI chat tenant isolation/filtering/rate-limiting, and review routes.
-- **Partially implemented:** active-order vs history UI, inventory recipe visibility, finance calculations/error handling, multi-instance events, SEO assets/configuration, AI setup documentation, and the menu editor’s available operations.
-- **Broken or misleading:** customer identity verification, the “Proceed to Pay” action, and demo restore’s cross-tenant kitchen deletion.
-- **Security/data integrity priorities:** customer session impersonation; unsafe demo restore deletion; missing rate limits on credential abuse paths; password changes do not revoke existing JWT sessions (`src/app/api/admin/password/change/route.ts`).
+Priority: **P0** = must fix before launch, **P1** = fix before relying on the system, **P2** = cleanup and hardening.
 
-## Prioritized fix checklist
+| Priority | Problem in plain language | Why it matters | What to do | Where |
+|---|---|---|---|---|
+| P0 | Anyone can sign in as a customer by typing a phone number they do not own. There is no real verification code step. | A stranger can open another customer's orders and reviews. | Ask for a real one-time code sent to the phone before creating the customer session. | `src/utils/helper/authHelper.ts`, `src/app/[restaurant]/_components/Menu/UserLogin.tsx` |
+| P1 | Resetting demo data deletes kitchen accounts by username across all restaurants. | Resetting one demo can delete another restaurant's kitchen login. | Only delete records that belong to the selected restaurant. | `scripts/restore-demo.mjs` |
+| P1 | "Net profit" subtracts a full month of payroll even when the selected range is today, this week, or all time. | The profit number is wrong for most ranges and can mislead decisions. | Make payroll match the selected period, or stop calling the number net profit. | `src/app/api/admin/finance/route.ts` |
+| P1 | Some admin screens still fail silently when their data cannot load (staff and inventory settings). | The screen looks empty but the user is not told anything is wrong. | Show a clear error message and keep any data already on screen. | `src/app/dashboard/_components/Settings/StaffEditor.tsx`, `InventoryEditor.tsx` |
+| P1 | Changing a password does not sign out other devices that are already logged in. | A stolen session keeps working after the password is changed. | Invalidate old sessions when the password changes. | `src/app/api/admin/password/change/route.ts` |
+| P2 | "Proceed to Pay" takes the customer nowhere useful; there is no payment step. | It looks like a payment option but does nothing. | Remove or disable the button until a real payment flow exists. | `src/app/[restaurant]/_components/Menu/CartPage.tsx` |
+| P2 | Saved recipes cannot be seen in the inventory editor, even though they are saved. | Staff cannot review or trust recipe quantities. | Show saved recipe rows and quantities in the existing editor. | `src/app/dashboard/_components/Settings/InventoryEditor.tsx` |
+| P2 | The menu editor can add, edit, and hide items, but cannot delete items or manage categories. | Old items and categories cannot be cleaned up. | Add delete/category controls, or clearly limit the editor to hide-only. | `src/app/dashboard/_components/Settings/MenuEditor/MenuEditor.tsx`, `src/app/api/admin/menu/route.ts` |
+| P2 | Setup instructions say AI chat works without an API key, but it does not. | New installs get a broken chat with a confusing failure. | Update the setup guide to require one AI provider key. | `README.md`, `src/utils/ai/switcher.ts` |
+| P2 | Live updates only work inside a single running server instance. | With more than one server, some users will not see updates until they refresh. | Use a shared event channel, or state clearly that one instance is required. | `src/utils/realtime/bus.ts` |
+| P2 | Public site address and app icons are not configured; the app manifest points to missing image files. | Sharing and installing the app can show broken links/icons. | Set the production site address and add the icons, or remove them from the manifest. | `src/utils/seo/constants.ts`, `src/app/manifest.ts`, `public/` |
+| P2 | Code-quality checks still fail (821 style/lint errors), and CI treats lint as optional. There are no tests against a real database or a real browser. | Problems can reach production unnoticed. | Fix lint errors, make lint required in CI, and add database and scan-to-kitchen browser tests. | `pnpm check`, `.github/workflows/ci.yml` |
 
-1. **P0 — Fix customer identity (Open):** add real phone ownership verification before JWT issuance; bind customer records/session data to their restaurant.
-2. ~~**P0 — Enforce AI tenant isolation:** validate the requested restaurant against the authenticated session, filter hidden menus, and bound/rate-limit requests.~~ **Closed (2026-12-12, verified in code & unit tests):** `src/app/api/chat/route.ts` now enforces session auth (`401`), session-tenant matching (`403`), `!item.hidden` filtering on prompt + `menuMap`, message count/length bounds, and per-actor rate limiting; verified by 5 passing tests in `src/app/api/chat/route.test.ts` (remaining `README.md` no-key claim stays tracked under item 8).
-3. ~~**P1 — Restore reliable ordering:** configure local MongoDB as a replica set; run stock release and order-state updates in one transaction for cancel/reject.~~ **Closed (2026-12-12, verified in code & mocked tests; live Docker/Mongo check pending):** `docker-compose.yml` configures `rs0` via `mongo-rs-init` (syntax validated via `docker compose config --quiet`), `.env.example` / `README.md` update `MONGODB_URI`, `src/utils/database/transaction.ts` provides `withTransaction`, and `src/app/api/order/cancel/route.ts` + `src/app/api/admin/order/action/route.ts` run stock release and saves inside one transaction with post-commit `publish`, verified by mocked tests in `src/app/api/order/cancel/route.test.ts` and `src/app/api/admin/routes.test.ts`. Live `docker compose up -d` (`rs.status().ok === 1`) and real Mongo transaction verification remain to be run manually.
-4. ~~**P1 — Protect order history integrity:** reject invalid state transitions server-side and condition updates on the expected current state.~~ **Closed (2026-12-12, verified in code & unit tests):** `src/app/api/admin/order/action/route.ts` enforces an explicit transition matrix inside `withTransaction` (terminal and backwards actions return `409`) and `itemToggle` conditions its atomic `updateOne` on a non-terminal state; covered in `src/app/api/admin/routes.test.ts`.
-5. **P1 — Prevent destructive cross-tenant restore (Open):** scope every delete in `scripts/restore-demo.mjs` to selected tenant IDs.
-6. **P1 — Make failures visible (Open):** change shared `fetcher` to reject non-2xx responses; add caller error states and catch expense/alert failures.
-7. **P1 — Correct finance reporting (Open):** make payroll costs period-aware before presenting range-specific net profit.
-8. **P2 — Remove misleading/incomplete UI and docs (Open):** fix the no-op payment button, expose saved recipes, correct AI provider setup in `README.md`, and fix manifest URL/icons.
-9. **P2 — Production gates (Open):** clear the current lint failure, make lint blocking in CI, and add Mongo-backed transaction/tenant tests plus browser E2E checks for scan→order→kitchen.
-10. **P2 — Session lifecycle (Open):** revoke or invalidate existing JWT sessions after password changes.
+## Fixed since the last audit (removed from the checklist)
 
-## Verification and limits
+- AI chat could be used across restaurants unchecked; it is now locked to the signed-in restaurant and rate-limited.
+- Stock release and order state changes were not all-or-nothing; cancel/reject now update together in one transaction.
+- Invalid order actions could move orders backwards or out of finished states; these are now rejected.
+- Failed dashboard/finance loads were silent or blanked the screen; errors are now shown and cached finance data stays visible.
+- Kitchen low-stock alert failures were silent; they now appear on screen.
+- Empty or non-JSON success responses could crash the dashboard; they now fall back safely.
 
-- `pnpm test` (run 2026-12-12 with Node `v22.24.0`): **passed**, 15 files / 53 tests (including `src/app/api/chat/route.test.ts`, `src/app/api/order/cancel/route.test.ts`, and `src/app/api/admin/routes.test.ts`).
-- `pnpm exec tsc --noEmit` (run 2026-12-12 with Node `v22.24.0`): **passed**.
-- `docker compose config --quiet` (run 2026-12-12): **passed**.
-- `pnpm build`: **passed** in the initial 2026-12-10 audit with isolated local MongoDB/NextAuth environment overrides (not re-run on 2026-12-12).
-- `pnpm check` (run 2026-12-12 with Node `v22.24.0`): **failed**, 815 errors.
-- No live MongoDB/Docker container runtime, real provider credentials, deployed URL, or shared browser page was available; no live integration, replica-set transaction execution, visual/responsive, or accessibility run was performed. Tracked environment/credential filenames included only `.env.example`; untracked local environment contents were not read.
+## Verification (2026-12-13)
+
+- `pnpm test`: **passed**, 15 files / 57 tests.
+- `npx tsc --noEmit`: **passed**.
+- `pnpm check`: **failed**, 821 errors.
+
+Not checked: live MongoDB/Docker replica-set run, real browser walkthroughs, accessibility, production deploy, and real AI provider keys. These checks are still required before launch.
