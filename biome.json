@@ -81,5 +81,21 @@
 		"ultracite/biome/core",
 		"ultracite/biome/react",
 		"ultracite/biome/next"
+	],
+	"overrides": [
+		{
+			"includes": ["tests/**", "playwright.config.ts"],
+			"linter": {
+				"rules": {
+					"performance": {
+						"noAwaitInLoops": "off",
+						"useTopLevelRegex": "off"
+					},
+					"style": {
+						"noParameterProperties": "off"
+					}
+				}
+			}
+		}
 	]
 }
