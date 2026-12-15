@@ -47,7 +47,7 @@
 		"@biomejs/biome": "2.5.14",
 		"@playwright/test": "^1.66.0",
 		"@types/bcrypt": "^6.0.0",
-		"@types/node": "26.6.2",
+		"@types/node": "26.6.12",
 		"@types/react": "19.3.0",
 		"typescript": "7.0.2",
 		"ultracite": "7.12.0",
