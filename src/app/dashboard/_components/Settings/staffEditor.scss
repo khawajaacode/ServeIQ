@@ -40,6 +40,12 @@
 	margin: 8px 0 0;
 }
 
+.staffError {
+	color: var(--colorError, #d32f2f);
+	margin: 0 auto 16px;
+	max-width: 1000px;
+}
+
 .staffGrid {
 	display: grid;
 	gap: 16px;
