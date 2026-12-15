@@ -18,6 +18,7 @@
 		"clean": "rm -rf node_modules pnpm-lock.yaml .next && pnpm install",
 		"test": "vitest run",
 		"test:watch": "vitest watch",
+		"test:e2e": "playwright test",
 		"db:seed": "node --env-file=.env.local scripts/seed.mjs"
 	},
 	"engines": {
@@ -44,6 +45,7 @@
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.5.14",
+		"@playwright/test": "^1.66.0",
 		"@types/bcrypt": "^6.0.0",
 		"@types/node": "26.6.2",
 		"@types/react": "19.3.0",
