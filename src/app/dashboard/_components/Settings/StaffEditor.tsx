@@ -18,8 +18,8 @@ const EMPTY = { name: "", phone: "", role: "waiter", salary: "" };
 const EMPTY_KITCHEN = { username: "", password: "" };
 
 const StaffEditor = () => {
-	const { data, isLoading, mutate } = useSWR<TStaffRow[]>("/api/admin/staff", fetcher);
-	const { data: kitchenData, mutate: mutateKitchen } = useSWR<TKitchenRow[]>("/api/admin/kitchen", fetcher);
+	const { data, error: staffError, isLoading, mutate } = useSWR<TStaffRow[]>("/api/admin/staff", fetcher);
+	const { data: kitchenData, error: kitchenError, mutate: mutateKitchen } = useSWR<TKitchenRow[]>("/api/admin/kitchen", fetcher);
 	const [editing, setEditing] = useState<TStaffRow>();
 	const [open, setOpen] = useState(false);
 	const [deleting, setDeleting] = useState<TStaffRow>();
@@ -135,9 +135,13 @@ const StaffEditor = () => {
 				</div>
 				<Button icon="2b" iconType="solid" label="Add staff" onClick={() => openEditor()} />
 			</header>
-			{isLoading ? (
-				<Spinner fullpage label="Loading staff..." />
-			) : staff.length ? (
+			{staffError ? (
+				<p className="staffError" role="alert">
+					Unable to load staff
+				</p>
+			) : null}
+			{isLoading ? <Spinner fullpage label="Loading staff..." /> : null}
+			{!isLoading && staff.length > 0 ? (
 				<div className="staffGrid">
 					{staff.map((member) => (
 						<article className={`staffCard ${member.active ? "" : "inactive"}`} key={member._id}>
@@ -163,9 +167,8 @@ const StaffEditor = () => {
 						</article>
 					))}
 				</div>
-			) : (
-				<NoContent animationName="GhostNoContent" label="No staff yet" />
-			)}
+			) : null}
+			{!isLoading && staff.length === 0 && !staffError ? <NoContent animationName="GhostNoContent" label="No staff yet" /> : null}
 
 			<div className="kitchenAccess">
 				<header className="staffHeader">
@@ -180,7 +183,12 @@ const StaffEditor = () => {
 					</div>
 					<Button icon="2b" iconType="solid" label="Add login" onClick={() => openKitchen()} />
 				</header>
-				{kitchens.length ? (
+				{kitchenError ? (
+					<p className="staffError" role="alert">
+						Unable to load kitchen logins
+					</p>
+				) : null}
+				{kitchens.length > 0 ? (
 					<div className="staffGrid">
 						{kitchens.map((login) => (
 							<article className="staffCard" key={login._id}>
@@ -198,9 +206,8 @@ const StaffEditor = () => {
 							</article>
 						))}
 					</div>
-				) : (
-					<NoContent animationName="GhostNoContent" label="No kitchen logins yet" />
-				)}
+				) : null}
+				{kitchens.length === 0 && !kitchenError ? <NoContent animationName="GhostNoContent" label="No kitchen logins yet" /> : null}
 			</div>
 
 			{open && (
