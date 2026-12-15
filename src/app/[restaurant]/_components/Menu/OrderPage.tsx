@@ -132,7 +132,8 @@ const OrderPage = () => {
 	}, [searchValue, params.set]);
 
 	useEffect(() => {
-		if (session.status === "authenticated" && session.data?.role === "customer" && session.data.restaurant?.username !== restaurant?.username) signOut();
+		if (!restaurant?.username) return;
+		if (session.status === "authenticated" && session.data?.role === "customer" && session.data.restaurant?.username !== restaurant.username) signOut();
 	}, [restaurant?.username, session.data?.restaurant?.username, session.status]);
 
 	const menuFallback = error ? <NoContent animationName="GhostNoContent" label="Unable to load menu" /> : <Spinner fullpage label="Loading Menu..." />;
