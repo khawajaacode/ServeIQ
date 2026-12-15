@@ -13,7 +13,7 @@ type Recipe = { menuItemID: string; ingredientID: string; quantityRequired: numb
 
 export default function InventoryEditor() {
 	const { menus } = useAdmin();
-	const { data, mutate } = useSWR<{ ingredients: Ingredient[]; recipes: Recipe[] }>("/api/admin/inventory", fetcher);
+	const { data, error, mutate } = useSWR<{ ingredients: Ingredient[]; recipes: Recipe[] }>("/api/admin/inventory", fetcher);
 	const [values, setValues] = useState<Record<string, { stock: string; threshold: string }>>({});
 	const [draft, setDraft] = useState({ name: "", stock: "0", threshold: "0", unit: "" });
 	const [menuItemID, setMenuItemID] = useState("");
@@ -76,6 +76,11 @@ export default function InventoryEditor() {
 		<section style={{ padding: "2rem" }}>
 			<h1>Inventory</h1>
 			<p>Stock-aware menu ingredients and low-stock thresholds.</p>
+			{error ? (
+				<p role="alert" style={{ color: "var(--colorError, #d32f2f)" }}>
+					Unable to load inventory
+				</p>
+			) : null}
 			{alerts.length > 0 && <p role="alert">Low stock: {alerts.join(", ")}</p>}
 			<form onSubmit={createIngredient} style={{ alignItems: "center", display: "flex", flexWrap: "wrap", gap: "1rem", margin: "1rem 0" }}>
 				<Textfield
@@ -140,7 +145,7 @@ export default function InventoryEditor() {
 					</div>
 				);
 			})}
-			{!ingredients.length && <p>No ingredients yet. Add one above.</p>}
+			{ingredients.length === 0 && error === undefined ? <p>No ingredients yet. Add one above.</p> : null}
 			<h2>Recipes</h2>
 			<div style={{ alignItems: "center", display: "flex", gap: "1rem" }}>
 				<select aria-label="Menu item" onChange={(event) => setMenuItemID(event.target.value)} value={menuItemID}>
