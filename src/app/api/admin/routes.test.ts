@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const requireAdminSession = vi.fn();
 const requireStaffSession = vi.fn();
 const tableSave = vi.fn();
-const Tables = vi.fn().mockImplementation(() => ({ save: tableSave }));
+const Tables = vi.fn(function Tables() {
+	return { save: tableSave };
+});
+const accountUpdateOne = vi.fn();
 const dbSession = { id: "db-session" };
 const orderFind = vi.fn();
 const orderFindById = vi.fn();
@@ -32,7 +35,7 @@ vi.mock("#utils/helper/common", () => ({
 	CatchNextResponse: (error: { message?: string; status?: number }) => Response.json({ message: error.message }, { status: error.status ?? 500 }),
 }));
 vi.mock("#utils/database/models/table", () => ({ Tables }));
-vi.mock("#utils/database/models/account", () => ({ Accounts: { updateOne: vi.fn() } }));
+vi.mock("#utils/database/models/account", () => ({ Accounts: { updateOne: accountUpdateOne } }));
 vi.mock("#utils/database/models/order", () => ({
 	KITCHEN_ACTIONS: ["preparing", "ready", "complete", "itemToggle", "hold", "unhold", "rush", "normal", "note", "rejectOnActive"],
 	ORDER_ACTIONS: ["accept", "preparing", "ready", "complete", "reject", "rejectOnActive", "itemToggle", "hold", "unhold", "rush", "normal", "note"],
@@ -48,7 +51,8 @@ describe("admin table and kitchen route scoping", () => {
 		vi.clearAllMocks();
 		requireAdminSession.mockResolvedValue({ role: "admin", username: "restaurant-a" });
 		requireStaffSession.mockResolvedValue({ role: "kitchen", username: "restaurant-a" });
-		tableSave.mockResolvedValue({ name: "Table 1", username: "one", restaurantID: "restaurant-a" });
+		tableSave.mockResolvedValue({ _id: "table-1", name: "Table 1", username: "one", restaurantID: "restaurant-a" });
+		accountUpdateOne.mockResolvedValue({ matchedCount: 1 });
 		orderFind.mockReturnValue({ populate: () => ({ populate: () => ({ lean: async () => [] }) }) });
 		kitchenOrder = {
 			_id: "order-1",
@@ -75,8 +79,11 @@ describe("admin table and kitchen route scoping", () => {
 
 	it("scopes table creation to the authenticated restaurant", async () => {
 		const { POST } = await import("./table/route");
-		await POST(new Request("http://localhost/api/admin/table", { method: "POST", body: JSON.stringify({ name: "Table 1", username: "ONE" }) }));
+		const response = await POST(new Request("http://localhost/api/admin/table", { method: "POST", body: JSON.stringify({ name: "Table 1", username: "ONE" }) }));
+		expect(await response.clone().json()).toMatchObject({ _id: "table-1" });
+		expect(response.status).toBe(201);
 		expect(Tables).toHaveBeenCalledWith({ name: "Table 1", username: "one", restaurantID: "restaurant-a" });
+		expect(accountUpdateOne).toHaveBeenCalledWith({ username: "restaurant-a" }, { $addToSet: { tables: "table-1" } });
 	});
 
 	it("scopes kitchen order reads and only permits preparation actions", async () => {

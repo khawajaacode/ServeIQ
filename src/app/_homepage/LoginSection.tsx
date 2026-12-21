@@ -11,6 +11,20 @@ import type { TProfile } from "#utils/database/models/profile";
 
 import "./loginSection.scss";
 
+export const parseLoginIdentifier = (value: string) => {
+	const identifier = value.trim();
+	if (!identifier) return { error: "Please enter your email or username" };
+	return { identifier };
+};
+
+export const lookupBaseProfile = async (rawIdentifier: string, fetcher: typeof fetch = fetch) => {
+	const parsed = parseLoginIdentifier(rawIdentifier);
+	if ("error" in parsed) return { error: parsed.error };
+	const res = await fetcher(`/api/baseProfile?identifier=${encodeURIComponent(parsed.identifier)}`);
+	const accountProfile = await res.json().catch(() => null);
+	return { accountProfile, ok: res.ok, status: res.status };
+};
+
 const LoginSection = () => {
 	const { setThemeColor } = useXTheme();
 	const router = useRouter();
@@ -36,12 +50,20 @@ const LoginSection = () => {
 	const profileAddress = profile?.address ?? dashboard?.address ?? session.data?.customer?.phone;
 
 	const onNext = async () => {
+		const parsed = parseLoginIdentifier(email);
+		if ("error" in parsed) {
+			toast.error(parsed.error);
+			setEmailShake(true);
+			setTimeout(() => setEmailShake(false), 600);
+			return;
+		}
+
 		setNextLoading(true);
 		try {
 			if (profile) {
 				const res = await signIn("restaurant", {
 					redirect: false,
-					username: email,
+					username: parsed.identifier,
 					...(showKitchen && { kitchen: kitchenUsername }),
 					password,
 					callbackUrl: `${window.location.origin}`,
@@ -56,14 +78,18 @@ const LoginSection = () => {
 				return;
 			}
 
-			const res = await fetch(`/api/baseProfile?email=${email}`);
-			const accountProfile = await res.json().catch(() => null);
+			const result = await lookupBaseProfile(parsed.identifier);
+			if ("error" in result) {
+				toast.error(result.error);
+				return;
+			}
+			const { accountProfile, ok, status } = result;
 
-			if (res.status === 404) {
+			if (status === 404) {
 				toast.error("Account does not exist!");
 				setEmailShake(true);
 				setTimeout(() => setEmailShake(false), 600);
-			} else if (!res.ok) {
+			} else if (!ok) {
 				toast.error(accountProfile?.message || "Unable to look up this account");
 			} else {
 				setProfile(accountProfile);
@@ -103,7 +129,7 @@ const LoginSection = () => {
 							icon="f0e0"
 							onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
 							onEnterKey={onNext}
-							placeholder="Enter your email"
+							placeholder="Enter your email or username"
 							value={email}
 						/>
 					</div>

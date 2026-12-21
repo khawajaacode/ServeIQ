@@ -5,6 +5,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import connectDB from "#utils/database/connect";
 import { Accounts, type TAccount } from "#utils/database/models/account";
 import { Customers } from "#utils/database/models/customer";
+import { Tables } from "#utils/database/models/table";
 
 import { isEmailValid } from "./common";
 import { verifyPassword } from "./passwordHelper";
@@ -64,15 +65,18 @@ export const authOptions: AuthOptions = {
 			},
 			async authorize(cred) {
 				if (!cred?.restaurant) throw new Error("Restaurant id is required");
-				if (!cred?.table) throw new Error("Table id is required");
-				if (!cred?.fname) throw new Error("First name is required");
-				if (!cred?.lname) throw new Error("Last name is required");
+				const tableUsername = String(cred?.table ?? "").trim().toLowerCase();
+				if (!tableUsername) throw new Error("Table id is required");
+				const fname = String(cred?.fname ?? "").trim();
+				const lname = String(cred?.lname ?? "").trim();
+				if (!fname) throw new Error("First name is required");
+				if (!lname) throw new Error("Last name is required");
 				if (!cred?.phone) throw new Error("Phone number is required");
 
 				await connectDB();
 				const customerCred = {
-					fname: cred?.fname,
-					lname: cred?.lname,
+					fname,
+					lname,
 					phone: cred?.phone,
 				};
 
@@ -83,7 +87,8 @@ export const authOptions: AuthOptions = {
 				const account = await Accounts.findOne<TAccount>({ username: cred?.restaurant }).populate("profile").populate("tables");
 
 				if (!account) throw new Error("Restaurant not found.");
-				if (!account?.tables?.some?.(({ username }: { username: string }) => username === cred?.table)) throw new Error("Invalid table id");
+				const table = await Tables.findOne({ restaurantID: account.username, username: tableUsername });
+				if (!table) throw new Error("Invalid table id");
 
 				return {
 					id: customer._id.toString(), // Use customer ID or empty string if suitable
@@ -94,7 +99,7 @@ export const authOptions: AuthOptions = {
 						customer,
 						restaurant: {
 							username: account?.profile?.restaurantID,
-							table: cred?.table,
+							table: tableUsername,
 							name: account?.profile?.name,
 							avatar: account?.profile?.avatar,
 						},

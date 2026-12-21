@@ -17,7 +17,7 @@ test.describe("Feature: restaurant authentication", () => {
 
 	test("invalid admin password shows an error and keeps the user signed out", async ({ page }) => {
 		await page.goto("/");
-		await page.locator('input[aria-label="Enter your email"]').fill(ADMIN.email);
+		await page.locator('input[aria-label="Enter your email or username"]').fill(ADMIN.email);
 		await page.getByRole("button", { exact: true, name: "Next" }).click();
 		await page.locator('input[aria-label="Enter admin password"]').fill("WrongPassword!1");
 		await page.getByRole("button", { exact: true, name: "Sign In" }).click();

@@ -7,6 +7,33 @@ import { Button, Textfield } from "xtreme-ui";
 
 import "./userLogin.scss";
 
+export const signInCustomer = async ({
+	restaurant,
+	phone,
+	fname,
+	lname,
+	table,
+	callbackUrl,
+}: {
+	restaurant: string;
+	phone: string;
+	fname: string;
+	lname: string;
+	table: string;
+	callbackUrl: string;
+}) => {
+	if (!fname.trim() || !lname.trim()) return { error: "Please enter your first and last name" };
+	return signIn("customer", {
+		redirect: false,
+		restaurant,
+		phone,
+		fname: fname.trim(),
+		lname: lname.trim(),
+		table,
+		callbackUrl,
+	});
+};
+
 const mobileNumberPattern = /^(\+92|0)?3\d{9}$/;
 const UserLogin = ({ setOpen }: UserLoginProps) => {
 	const pathname = usePathname();
@@ -32,18 +59,17 @@ const UserLogin = ({ setOpen }: UserLoginProps) => {
 
 			setPage("signOTP");
 		} else {
-			if (!params.get("table")) return router.push("/scan");
-			if (!fname.trim() || !lname.trim()) return toast.error("Please enter your first and last name");
+			const table = params.get("table");
+			if (!table) return router.push("/scan");
 
 			setBusy(true);
 			try {
-				const res = await signIn("customer", {
-					redirect: false,
+				const res = await signInCustomer({
 					restaurant: pathname.replaceAll("/", ""),
 					phone: phoneNumber,
-					fname: fname.trim(),
-					lname: lname.trim(),
-					table: params.get("table"),
+					fname,
+					lname,
+					table,
 					callbackUrl: `${window.location.origin}`,
 				});
 

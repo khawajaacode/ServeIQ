@@ -13,6 +13,7 @@ export async function POST(req: Request) {
 		if (!name?.trim() || !username?.trim()) throw { status: 400, message: "Table name and username are required" };
 		await connectDB();
 		const table = await new Tables({ name: name.trim(), username: username.trim().toLowerCase(), restaurantID: session.username }).save();
+		await Accounts.updateOne({ username: session.username }, { $addToSet: { tables: table._id } });
 		return NextResponse.json(table, { status: 201 });
 	} catch (err) {
 		return CatchNextResponse(err);

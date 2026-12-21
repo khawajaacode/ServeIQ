@@ -28,7 +28,7 @@ export class HomePage {
 	}
 
 	private async submitEmail(email: string) {
-		await this.page.locator('input[aria-label="Enter your email"]').fill(email);
+		await this.page.locator('input[aria-label="Enter your email or username"]').fill(email);
 		await this.page.getByRole("button", { exact: true, name: "Next" }).click();
 	}
 
