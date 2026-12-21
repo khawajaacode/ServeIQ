@@ -5,6 +5,13 @@ scan a table QR code, browse a digital menu, chat with an AI assistant, and
 place orders without downloading an app. Restaurant teams manage orders,
 kitchen operations, menus, tables, and settings from authenticated dashboards.
 
+## Live demo
+
+- App: <https://iq-serve.vercel.app/>
+- Customer menu: <https://iq-serve.vercel.app/empire?table=t1>
+- Admin login: `empire` / `Empire#Demo2026!`
+- Kitchen login: `empire-kitchen` / `Kitchen#Demo2026!`
+
 ## Features
 
 - QR-code menu access for restaurant tables
@@ -88,10 +95,34 @@ pnpm db:seed
 ```
 
 This creates one demo restaurant (`empire` by default) with menus, tables,
-orders, staff and inventory. Demo logins: `empire` / `Demo@1234` (admin) and
-`empire-kitchen` / `Kitchen@123` (kitchen). Do **not** run
-`scripts/restore-demo.mjs` against a database you care about — it deletes
-orders, inventory, reviews, expenses and staff before restoring a subset.
+orders, staff and inventory. Demo logins: `empire` / `Empire#Demo2026!` (admin) and
+`empire-kitchen` / `Kitchen#Demo2026!` (kitchen). Use `scripts/reset-demo.mjs` (see
+below) to restore only the `empire` restaurant to its clean baseline. Do
+**not** run `scripts/restore-demo.mjs` against a database you care about — it
+deletes orders, inventory, reviews, expenses and staff before restoring a
+subset.
+
+### Database scripts
+
+Run these from the project root with `.env.local`; they change the database
+selected by `MONGODB_URI`:
+
+```bash
+# Export every collection to backups/<timestamp>/<collection>.json (git-ignored)
+node --env-file=.env.local scripts/backup-db.mjs
+
+# Preview and reset ONLY the empire demo restaurant
+# (deletes existing empire data; restores tables t1-t8, menu, admin + kitchen logins)
+node --env-file=.env.local scripts/reset-demo.mjs --dry-run
+node --env-file=.env.local scripts/reset-demo.mjs
+
+# Preview and link existing tables to their restaurant accounts
+node --env-file=.env.local scripts/backfill-table-links.mjs --dry-run
+node --env-file=.env.local scripts/backfill-table-links.mjs
+```
+
+`reset-demo.mjs` never modifies other restaurants. `backups/` is git-ignored.
+Never point these scripts at production without a fresh verified backup.
 
 ### Build for production
 
