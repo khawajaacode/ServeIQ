@@ -15,6 +15,11 @@ vi.mock("#utils/database/models/table", () => ({ Tables: { findOne: tableFindOne
 vi.mock("#utils/helper/passwordHelper", () => ({ verifyPassword }));
 
 const { authOptions } = await import("./authHelper");
+const authorizeRestaurant = (
+	authOptions.providers[0] as unknown as {
+		options: { authorize: (cred: Record<string, unknown>) => Promise<{ role?: string }> };
+	}
+).options.authorize;
 const authorizeCustomer = (
 	authOptions.providers[1] as unknown as {
 		options: { authorize: (cred: Record<string, unknown>) => Promise<{ id: string; role: string; _doc: { restaurant: { table: string } } }> };
@@ -23,6 +28,8 @@ const authorizeCustomer = (
 
 const account = {
 	_id: "account-1",
+	kitchens: [{ password: "kitchen-hash" }],
+	password: "admin-hash",
 	profile: { avatar: "avatar.png", name: "Empire", restaurantID: "empire", themeColor: { h: 200, l: 50, s: 50 } },
 	tables: [] as string[],
 	username: "empire",
@@ -83,6 +90,80 @@ describe("customer authorization", () => {
 			table: "t1",
 		});
 
-		expect(Customers).toHaveBeenCalledWith({ fname: "Ali", lname: "Khan", phone: "03001234567" });
+		expect(Customers).toHaveBeenCalledWith({ fname: "Ali", lname: "Khan", phone: "+923001234567" });
+	});
+
+	it("caps customer names at 50 characters", async () => {
+		customerFindOne.mockResolvedValue(null);
+
+		await authorizeCustomer({
+			fname: "A".repeat(60),
+			lname: "B".repeat(60),
+			phone: "03001234567",
+			restaurant: "empire",
+			table: "t1",
+		});
+
+		expect(Customers).toHaveBeenCalledWith({ fname: "A".repeat(50), lname: "B".repeat(50), phone: "+923001234567" });
+	});
+
+	it.each(["+923001234567", "923001234567", "03001234567", "3001234567"])("normalizes phone %s", async (phone) => {
+		customerFindOne.mockResolvedValue(null);
+
+		await authorizeCustomer({ fname: "Ali", lname: "Khan", phone, restaurant: "empire", table: "t1" });
+
+		expect(Customers).toHaveBeenCalledWith(expect.objectContaining({ phone: "+923001234567" }));
+	});
+
+	it.each(["+14155550123", "0300123456", "+9230012345678", "not-a-phone"])("rejects invalid phone %s before querying", async (phone) => {
+		await expect(authorizeCustomer({ fname: "Ali", lname: "Khan", phone, restaurant: "empire", table: "t1" })).rejects.toBeTruthy();
+		expect(connectDB).not.toHaveBeenCalled();
+	});
+
+	it.each(["restaurant", "table", "phone", "fname", "lname"])("rejects an operator object in customer %s", async (field) => {
+		const credentials = { fname: "Ali", lname: "Khan", phone: "+923001234567", restaurant: "empire", table: "t1", [field]: { $ne: null } };
+
+		await expect(authorizeCustomer(credentials)).rejects.toBeTruthy();
+		expect(connectDB).not.toHaveBeenCalled();
+	});
+});
+
+describe("restaurant authorization", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		connectDB.mockResolvedValue(undefined);
+		accountFindOne.mockReturnValue({ populate: () => ({ populate: async () => account }) });
+	});
+
+	it.each(["username", "password", "kitchen"])("rejects an operator object in restaurant %s", async (field) => {
+		const credentials = { kitchen: field === "kitchen" ? { $ne: null } : undefined, password: "secret", username: "empire", [field]: { $ne: null } };
+
+		await expect(authorizeRestaurant(credentials)).rejects.toBeTruthy();
+		expect(connectDB).not.toHaveBeenCalled();
+	});
+
+	it("passes the password to verification without trimming", async () => {
+		verifyPassword.mockResolvedValue(true);
+
+		await authorizeRestaurant({ password: " secret ", username: "empire" });
+
+		expect(verifyPassword).toHaveBeenCalledWith(" secret ", "admin-hash");
+	});
+
+	it("trims the username before querying", async () => {
+		verifyPassword.mockResolvedValue(true);
+
+		await authorizeRestaurant({ password: "secret", username: " empire " });
+
+		expect(accountFindOne).toHaveBeenCalledWith({ username: "empire" });
+	});
+
+	it("trims the kitchen username before querying", async () => {
+		verifyPassword.mockResolvedValue(true);
+
+		await authorizeRestaurant({ kitchen: " chef ", password: "secret", username: "empire" });
+
+		expect(verifyPassword).toHaveBeenCalledWith("secret", "kitchen-hash");
+		expect(accountFindOne).toHaveBeenCalledWith({ username: "empire" });
 	});
 });
