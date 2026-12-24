@@ -161,7 +161,12 @@ const LoginSection = () => {
 								<Button icon="f86b" label="open kitchen" onClick={() => router.push("/kitchen")} size="mini" />
 							)}
 							{session.data?.role === "customer" && (
-								<Button icon="f86b" label="open  restaurant menu" onClick={() => router.push(`/${session.data?.restaurant?.username}`)} size="mini" />
+								<Button
+									icon="f86b"
+									label="open  restaurant menu"
+									onClick={() => router.push(`/${session.data?.restaurant?.username}?table=${session.data?.restaurant?.table}`)}
+									size="mini"
+								/>
 							)}
 						</div>
 					) : (

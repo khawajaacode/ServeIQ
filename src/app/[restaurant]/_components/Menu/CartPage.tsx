@@ -1,7 +1,6 @@
 import clsx from "clsx";
 import { useSearchParams } from "next/navigation";
-import { signOut } from "next-auth/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button, Lottie } from "xtreme-ui";
 
 import { useOrder } from "#components/context/useContext";
@@ -26,6 +25,12 @@ const CartPage = (props: TCartPageProps) => {
 	const [showTaxSummary, setShowTaxSummary] = useState(false);
 
 	const approvedProducts = order?.products?.reduce((acc, product) => (product.adminApproved ? acc + 1 : acc), 0);
+	const tableMismatch = Boolean(order?.table && table && order.table.toLowerCase() !== table.toLowerCase());
+	const tableNotice = tableMismatch ? (
+		<p className="tableNotice" role="status">
+			Your open order is at table {order?.table}
+		</p>
+	) : null;
 
 	const onOrderAction = async () => {
 		if (bottomBarActive) {
@@ -39,18 +44,10 @@ const CartPage = (props: TCartPageProps) => {
 		if (await cancelOrder()) resetSelectedProducts();
 	};
 
-	useEffect(() => {
-		const cancelAndSignout = async () => {
-			await cancelOrder();
-			signOut();
-		};
-
-		if (order?.table && order?.table !== table) cancelAndSignout();
-	}, [cancelOrder, order, table]);
-
 	if (!(props.selectedProducts.length || order?.products?.length)) {
 		return (
 			<div className="cartPage">
+				{tableNotice}
 				<NoContent animationName="FoodBurgerHappy" label={"Aren't you hungry?"} />
 			</div>
 		);
@@ -59,6 +56,7 @@ const CartPage = (props: TCartPageProps) => {
 	if (order?.products?.length && approvedProducts === 0) {
 		return (
 			<div className="cartPage">
+				{tableNotice}
 				<div className="cartApproval">
 					<Lottie className="burgerLoader" size={250} src={getAnimSrc("FoodCook")} />
 					<div className="approvalHeading">
@@ -73,6 +71,7 @@ const CartPage = (props: TCartPageProps) => {
 
 	return (
 		<div className="cartPage">
+			{tableNotice}
 			<div className="cartItems">
 				{order?.products?.length && approvedProducts && (
 					<Collapsible
