@@ -21,6 +21,7 @@ const options = {
 };
 const legacyIndexesToDrop: Record<string, string[]> = {
 	accounts: ["profile_1"],
+	customers: ["phone_1"],
 };
 let cached = global.mongoose;
 

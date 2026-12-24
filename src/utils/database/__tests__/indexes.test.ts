@@ -20,7 +20,6 @@ describe("database indexes", () => {
 		expectIndex(Accounts.schema, ["username"]);
 		expectIndex(Accounts.schema, ["email"]);
 		expectIndex(Accounts.schema, ["profile"]);
-		expectIndex(Customers.schema, ["phone"]);
 		expectIndex(Customers.schema, ["email"]);
 		expectIndex(Profiles.schema, ["restaurantID"]);
 		expectIndex(Menus.schema, ["restaurantID", "name"]);
@@ -37,5 +36,9 @@ describe("database indexes", () => {
 	it("does not keep global menu name or kitchen username uniqueness", () => {
 		expect(indexKeys(Menus.schema)).not.toContain("name");
 		expect(indexKeys(Kitchens.schema)).not.toContain("username");
+	});
+
+	it("does not keep a customer phone index", () => {
+		expect(indexKeys(Customers.schema)).not.toContain("phone");
 	});
 });

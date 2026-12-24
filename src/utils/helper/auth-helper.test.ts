@@ -79,6 +79,23 @@ describe("customer authorization", () => {
 		expect(customerFindOne).not.toHaveBeenCalled();
 	});
 
+	it("creates a new customer for each sign-in with the same phone", async () => {
+		let count = 0;
+		Customers.mockImplementation(function CustomersMock(data: Record<string, unknown>) {
+			count += 1;
+			const id = `customer-${count}`;
+			const doc = { ...data, _id: { toString: () => id } };
+			return { ...doc, save: vi.fn(async () => doc) };
+		});
+
+		const first = await authorizeCustomer({ fname: "Ali", lname: "Khan", phone: "03001234567", restaurant: "empire", table: "t1" });
+		const second = await authorizeCustomer({ fname: "Ali", lname: "Khan", phone: "03001234567", restaurant: "empire", table: "t1" });
+
+		expect(first.id).not.toBe(second.id);
+		expect(Customers).toHaveBeenCalledTimes(2);
+		expect(customerFindOne).not.toHaveBeenCalled();
+	});
+
 	it("trims customer names before saving a new customer", async () => {
 		customerFindOne.mockResolvedValue(null);
 

@@ -11,8 +11,9 @@ import { isEmailValid } from "./common";
 import { verifyPassword } from "./passwordHelper";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const phonePattern = /^(?:\+92|92|0)?(3\d{9})$/;
 const normalizePhone = (phone: string) => {
-	const match = /^(?:\+92|92|0)?(3\d{9})$/.exec(phone);
+	const match = phonePattern.exec(phone);
 	return match ? `+92${match[1]}` : "";
 };
 
@@ -95,9 +96,7 @@ export const authOptions: AuthOptions = {
 					phone,
 				};
 
-				let customer = await Customers.findOne({ phone });
-
-				if (!customer) customer = await new Customers(customerCred).save();
+				const customer = await new Customers(customerCred).save();
 
 				const account = await Accounts.findOne<TAccount>({ username: restaurant }).populate("profile").populate("tables");
 

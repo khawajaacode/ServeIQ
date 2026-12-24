@@ -4,7 +4,7 @@ const CustomerSchema = new mongoose.Schema<TCustomer>(
 	{
 		fname: { type: String, trim: true, required: true },
 		lname: { type: String, trim: true, required: true },
-		phone: { type: String, trim: true, unique: true, required: true, sparse: true, index: { unique: true } },
+		phone: { type: String, trim: true, required: true },
 		email: { type: String, trim: true, unique: true, sparse: true, index: { unique: true } },
 	},
 	{ timestamps: true }
