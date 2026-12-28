@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 		const account = await getRestaurantData(username);
 		if (!account) throw { status: 404, message: `Account with restaurant id: ${username} is not found` };
 
-		const { __v, _id, kitchens, password, profile, menus, tables, ...accountData } = account;
+		const { __v, _id, kitchens, password, profile, menus, tables, tokenVersion, ...accountData } = account;
 		const { __v: profileVersion, _id: profileId, ...profileData } = profile ?? {};
 
 		return NextResponse.json({
