@@ -22,7 +22,7 @@ export default function PageContainer() {
 	};
 
 	useEffect(() => {
-		if (session.status === "unauthenticated") queryParams.router.replace("/");
+		if (session.status === "unauthenticated" || (session.status === "authenticated" && !session.data?.role)) queryParams.router.replace("/");
 		if (session?.data?.role === "kitchen") queryParams.router.replace("/kitchen");
 	}, [queryParams.router, session]);
 
