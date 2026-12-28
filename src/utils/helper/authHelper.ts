@@ -5,10 +5,12 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import connectDB from "#utils/database/connect";
 import { Accounts, type TAccount } from "#utils/database/models/account";
 import { Customers } from "#utils/database/models/customer";
+import { Kitchens, type TKitchen } from "#utils/database/models/kitchen";
 import { Tables } from "#utils/database/models/table";
 
 import { isEmailValid } from "./common";
 import { verifyPassword } from "./passwordHelper";
+import { checkLoginRateLimit, getClientIp, recordLoginFailure } from "./rateLimit";
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const phonePattern = /^(?:\+92|92|0)?(3\d{9})$/;
@@ -28,7 +30,7 @@ export const authOptions: AuthOptions = {
 				kitchen: { label: "Kitchen Username", type: "text", placeholder: "Enter your kitchen username" },
 				password: { label: "Password", type: "password", placeholder: "Enter your password" },
 			},
-			async authorize(cred) {
+			async authorize(cred, req) {
 				const username = str(cred?.username);
 				if (!username) throw new Error("Restaurant username is required");
 				const rawPassword = cred?.password;
@@ -36,6 +38,8 @@ export const authOptions: AuthOptions = {
 				const kitchenInput = cred?.kitchen;
 				if (kitchenInput !== undefined && typeof kitchenInput !== "string") throw new Error("Invalid kitchen credentials");
 				const kitchen = str(kitchenInput);
+				const ip = getClientIp(req?.headers?.["x-forwarded-for"], req?.headers?.["x-real-ip"]);
+				if (checkLoginRateLimit(username, ip)) throw new Error("Too many login attempts. Please try again later.");
 
 				await connectDB();
 				const credential = isEmailValid(username) ? { email: username } : { username };
@@ -43,10 +47,16 @@ export const authOptions: AuthOptions = {
 					.populate("profile")
 					.populate({ path: "kitchens", match: { username: kitchen } });
 
-				if (!account) throw new Error("Account not found.");
+				if (!account) {
+					recordLoginFailure(username, ip);
+					throw new Error("Account not found.");
+				}
 
 				if (kitchen) {
-					if (!(await verifyPassword(rawPassword, account?.kitchens?.[0]?.password))) throw new Error("Invalid kitchen credentials");
+					if (!(await verifyPassword(rawPassword, account?.kitchens?.[0]?.password))) {
+						recordLoginFailure(username, ip);
+						throw new Error("Invalid kitchen credentials");
+					}
 
 					return {
 						id: account._id.toString(),
@@ -55,7 +65,10 @@ export const authOptions: AuthOptions = {
 						_doc: account as unknown as TAccount, // using account as the doc
 					};
 				}
-				if (!(await verifyPassword(rawPassword, account?.password))) throw new Error("Invalid admin credentials");
+				if (!(await verifyPassword(rawPassword, account?.password))) {
+					recordLoginFailure(username, ip);
+					throw new Error("Invalid admin credentials");
+				}
 
 				return {
 					id: account._id.toString(),
@@ -142,6 +155,15 @@ export const authOptions: AuthOptions = {
 					email,
 					username,
 				};
+				token.accountID = user.id;
+				const isKitchen = user.role === "kitchen";
+				const kitchen = isKitchen
+					? (user._doc.kitchens?.[0] as (TKitchen & { _id?: { toString(): string } }) | undefined)
+					: undefined;
+				const kitchenID = kitchen?._id?.toString();
+				if (kitchenID) token.kitchenID = kitchenID;
+				token.tokenVersion = (isKitchen ? kitchen?.tokenVersion : user._doc.tokenVersion) ?? 0;
+				return token;
 			}
 
 			if (account?.provider === "customer" && user) {
@@ -151,6 +173,37 @@ export const authOptions: AuthOptions = {
 					restaurant: { name: restaurant?.name, table: restaurant?.table, username: restaurant?.username },
 					role: "customer",
 				};
+				return token;
+			}
+
+			const role = token.user?.role;
+			if (role === "admin" || role === "kitchen") {
+				const { accountID, kitchenID, tokenVersion } = token;
+				const valid =
+					typeof accountID === "string" &&
+					accountID.length > 0 &&
+					typeof tokenVersion === "number" &&
+					Number.isFinite(tokenVersion) &&
+					typeof token.user?.username === "string" &&
+					token.user.username.length > 0 &&
+					(role === "admin" || (typeof kitchenID === "string" && kitchenID.length > 0));
+				if (!valid) {
+					token.user = {};
+					return token;
+				}
+				await connectDB();
+				const account = await Accounts.findById(accountID, "tokenVersion");
+				if (!account || (role === "admin" && account.tokenVersion !== tokenVersion)) {
+					token.user = {};
+					return token;
+				}
+				if (role === "kitchen") {
+					const kitchen = typeof kitchenID === "string" ? await Kitchens.findById(kitchenID, "tokenVersion") : null;
+					if (!kitchen || kitchen.tokenVersion !== tokenVersion) {
+						token.user = {};
+						return token;
+					}
+				}
 			}
 			return token;
 		},
