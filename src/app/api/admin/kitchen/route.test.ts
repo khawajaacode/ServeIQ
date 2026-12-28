@@ -46,21 +46,21 @@ describe("kitchen login management", () => {
 		mocks.Kitchens.exists.mockResolvedValue(null);
 		mocks.kitchenSave.mockResolvedValue({ _id: id, restaurantID: "restaurant-a", username: "line-cook" });
 		const { POST } = await route();
-		const response = await POST(post({ password: "secret1", username: " Line-Cook " }));
+		const response = await POST(post({ password: "secret12", username: " Line-Cook " }));
 		expect(response.status).toBe(201);
-		expect(mocks.Kitchens).toHaveBeenCalledWith({ password: "secret1", restaurantID: "restaurant-a", username: "line-cook" });
+		expect(mocks.Kitchens).toHaveBeenCalledWith({ password: "secret12", restaurantID: "restaurant-a", username: "line-cook" });
 		expect(await response.json()).toEqual({ _id: id, restaurantID: "restaurant-a", username: "line-cook" });
 	});
 
 	it("rejects duplicate usernames and short passwords", async () => {
 		mocks.Kitchens.exists.mockResolvedValue({ _id: id });
 		const { POST } = await route();
-		expect((await POST(post({ password: "secret1", username: "line-cook" }))).status).toBe(409);
-		expect((await POST(post({ password: "123", username: "second-cook" }))).status).toBe(400);
+		expect((await POST(post({ password: "secret12", username: "line-cook" }))).status).toBe(409);
+		expect((await POST(post({ password: "1234567", username: "second-cook" }))).status).toBe(400);
 	});
 
 	it("updates username and password within the restaurant", async () => {
-		const kitchen = { _id: id, password: "hashed", restaurantID: "restaurant-a", save: mocks.kitchenSave, username: "old-cook" };
+		const kitchen = { _id: id, password: "hashed", restaurantID: "restaurant-a", save: mocks.kitchenSave, tokenVersion: 2, username: "old-cook" };
 		mocks.Kitchens.findOne.mockResolvedValue(kitchen);
 		mocks.Kitchens.exists.mockResolvedValue(null);
 		const { PATCH } = await route();
@@ -68,7 +68,30 @@ describe("kitchen login management", () => {
 		expect(response.status).toBe(200);
 		expect(kitchen.username).toBe("new-cook");
 		expect(kitchen.password).toBe("newsecret");
+		expect(kitchen.tokenVersion).toBe(3);
 		expect(mocks.kitchenSave).toHaveBeenCalled();
+	});
+
+	it("increments token version when only the kitchen username changes", async () => {
+		const kitchen = { _id: id, password: "hashed", restaurantID: "restaurant-a", save: mocks.kitchenSave, tokenVersion: 2, username: "old-cook" };
+		mocks.Kitchens.findOne.mockResolvedValue(kitchen);
+		mocks.Kitchens.exists.mockResolvedValue(null);
+		const { PATCH } = await route();
+		const response = await PATCH(post({ id, username: "new-cook" }));
+
+		expect(response.status).toBe(200);
+		expect(kitchen.tokenVersion).toBe(3);
+	});
+
+	it("increments token version when only the kitchen password changes", async () => {
+		const kitchen = { _id: id, password: "hashed", restaurantID: "restaurant-a", save: mocks.kitchenSave, tokenVersion: 2, username: "old-cook" };
+		mocks.Kitchens.findOne.mockResolvedValue(kitchen);
+		mocks.Kitchens.exists.mockResolvedValue(null);
+		const { PATCH } = await route();
+		const response = await PATCH(post({ id, password: "newsecret", username: "old-cook" }));
+
+		expect(response.status).toBe(200);
+		expect(kitchen.tokenVersion).toBe(3);
 	});
 
 	it("deletes a login and unlinks it from the account", async () => {
