@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 interface TSessionMock {
-	data: { restaurant?: { table: string; username: string }; role: string } | null;
+	data: { restaurant?: { table: string; username: string }; role?: string } | null;
 	status: string;
 }
 
@@ -81,5 +81,13 @@ describe("login identifier lookup", () => {
 		(onOpenMenu as () => void)();
 
 		expect(mocks.push).toHaveBeenCalledWith("/empire?table=t5");
+	});
+
+	it("treats an authenticated session without a role as signed out", () => {
+		mocks.useSession.mockReturnValue({ data: {}, status: "authenticated" });
+
+		const signIn = findProps(LoginSection(), (value) => value.label === "Sign In");
+		expect(signIn).toBeDefined();
+		expect(findProps(LoginSection(), (value) => value.label === "open dashboard")).toBeUndefined();
 	});
 });
