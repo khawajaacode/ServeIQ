@@ -2,22 +2,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const connectDB = vi.fn();
 const accountFindOne = vi.fn();
+const accountFindById = vi.fn();
+const kitchenFindById = vi.fn();
 const customerFindOne = vi.fn();
 const customerSave = vi.fn();
 const tableFindOne = vi.fn();
 const verifyPassword = vi.fn();
 const Customers = Object.assign(vi.fn(), { findOne: customerFindOne });
+const Kitchens = { findById: kitchenFindById };
 
 vi.mock("#utils/database/connect", () => ({ default: connectDB }));
-vi.mock("#utils/database/models/account", () => ({ Accounts: { findOne: accountFindOne } }));
+vi.mock("#utils/database/models/account", () => ({ Accounts: { findById: accountFindById, findOne: accountFindOne } }));
+vi.mock("#utils/database/models/kitchen", () => ({ Kitchens }));
 vi.mock("#utils/database/models/customer", () => ({ Customers }));
 vi.mock("#utils/database/models/table", () => ({ Tables: { findOne: tableFindOne } }));
 vi.mock("#utils/helper/passwordHelper", () => ({ verifyPassword }));
 
 const { authOptions } = await import("./authHelper");
+const { clearRateLimits } = await import("./rateLimit");
 const authorizeRestaurant = (
 	authOptions.providers[0] as unknown as {
-		options: { authorize: (cred: Record<string, unknown>) => Promise<{ role?: string }> };
+		options: {
+			authorize: (cred: Record<string, unknown>, req?: { headers?: Record<string, string> }) => Promise<{ _doc?: Record<string, unknown>; id?: string; role?: string }>;
+		};
 	}
 ).options.authorize;
 const authorizeCustomer = (
@@ -28,13 +35,21 @@ const authorizeCustomer = (
 
 const account = {
 	_id: "account-1",
-	kitchens: [{ password: "kitchen-hash" }],
+	email: "admin@empire.test",
+	kitchens: [{ _id: "kitchen-1", password: "kitchen-hash", tokenVersion: 4 }],
 	password: "admin-hash",
 	profile: { avatar: "avatar.png", name: "Empire", restaurantID: "empire", themeColor: { h: 200, l: 50, s: 50 } },
 	tables: [] as string[],
+	tokenVersion: 3,
 	username: "empire",
 };
 const customer = { _id: { toString: () => "customer-1" }, fname: "Ali", lname: "Khan", phone: "03001234567" };
+const jwtCallback = authOptions.callbacks?.jwt as unknown as (params: Record<string, unknown>) => Promise<Record<string, unknown>>;
+const signInStaff = async (credentials: Record<string, unknown>) => {
+	verifyPassword.mockResolvedValue(true);
+	const user = await authorizeRestaurant(credentials);
+	return jwtCallback({ account: { provider: "restaurant" }, token: {}, user });
+};
 
 describe("customer authorization", () => {
 	beforeEach(() => {
@@ -148,8 +163,14 @@ describe("customer authorization", () => {
 describe("restaurant authorization", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		clearRateLimits();
+		verifyPassword.mockReset();
 		connectDB.mockResolvedValue(undefined);
 		accountFindOne.mockReturnValue({ populate: () => ({ populate: async () => account }) });
+		accountFindById.mockReset();
+		kitchenFindById.mockReset();
+		accountFindById.mockResolvedValue({ tokenVersion: account.tokenVersion });
+		kitchenFindById.mockResolvedValue({ tokenVersion: account.kitchens[0].tokenVersion });
 	});
 
 	it.each(["username", "password", "kitchen"])("rejects an operator object in restaurant %s", async (field) => {
@@ -182,5 +203,97 @@ describe("restaurant authorization", () => {
 
 		expect(verifyPassword).toHaveBeenCalledWith("secret", "kitchen-hash");
 		expect(accountFindOne).toHaveBeenCalledWith({ username: "empire" });
+	});
+
+	it("blocks an identifier after five failed admin logins before verifying another password", async () => {
+		verifyPassword.mockResolvedValue(false);
+		const req = { headers: { "x-forwarded-for": "1.2.3.4" } };
+
+		for (let i = 0; i < 5; i += 1) await expect(authorizeRestaurant({ password: "wrong", username: "empire" }, req)).rejects.toThrow("Invalid admin credentials");
+
+		verifyPassword.mockClear();
+		connectDB.mockClear();
+		verifyPassword.mockResolvedValue(true);
+		await expect(authorizeRestaurant({ password: "secret", username: "empire" }, req)).rejects.toThrow("Too many login attempts");
+		expect(verifyPassword).not.toHaveBeenCalled();
+		expect(connectDB).not.toHaveBeenCalled();
+	});
+
+	it("blocks an IP after thirty failed logins across identifiers", async () => {
+		verifyPassword.mockResolvedValue(false);
+		const req = { headers: { "x-forwarded-for": "1.2.3.4" } };
+
+		for (let i = 0; i < 30; i += 1) await expect(authorizeRestaurant({ password: "wrong", username: `user-${i}` }, req)).rejects.toThrow("Invalid admin credentials");
+
+		verifyPassword.mockClear();
+		await expect(authorizeRestaurant({ password: "secret", username: "fresh-user" }, req)).rejects.toThrow("Too many login attempts");
+		expect(verifyPassword).not.toHaveBeenCalled();
+	});
+
+	it("does not count successful logins toward the limit", async () => {
+		verifyPassword.mockResolvedValue(true);
+		const req = { headers: { "x-forwarded-for": "1.2.3.4" } };
+
+		for (let i = 0; i < 6; i += 1) {
+			const result = await authorizeRestaurant({ password: "secret", username: "empire" }, req);
+			expect(result.role).toBe("admin");
+		}
+	});
+
+	it("stores account and version fields for admin sessions", async () => {
+		const token = await signInStaff({ password: "secret", username: "empire" });
+
+		expect(token).toMatchObject({ accountID: "account-1", tokenVersion: 3, user: { email: "admin@empire.test", role: "admin", username: "empire" } });
+		expect(token.kitchenID).toBeUndefined();
+	});
+
+	it("stores kitchen and kitchen version fields for kitchen sessions", async () => {
+		const token = await signInStaff({ kitchen: "chef", password: "secret", username: "empire" });
+
+		expect(token).toMatchObject({ accountID: "account-1", kitchenID: "kitchen-1", tokenVersion: 4, user: { role: "kitchen", username: "empire" } });
+	});
+
+	it("keeps a staff token when the stored version matches", async () => {
+		const token = { accountID: "account-1", tokenVersion: 3, user: { role: "admin", username: "empire" } };
+		const result = await jwtCallback({ token });
+
+		expect(result.user).toEqual(token.user);
+		expect(accountFindById).toHaveBeenCalledWith("account-1", "tokenVersion");
+	});
+
+	it("clears a staff token when the stored version changed or the account was deleted", async () => {
+		const token = { accountID: "account-1", tokenVersion: 3, user: { role: "admin", username: "empire" } };
+
+		accountFindById.mockResolvedValueOnce({ tokenVersion: 4 });
+		expect((await jwtCallback({ token })).user).toEqual({});
+
+		accountFindById.mockResolvedValueOnce(null);
+		expect((await jwtCallback({ token })).user).toEqual({});
+	});
+
+	it("clears a staff token that is missing required fields", async () => {
+		expect((await jwtCallback({ token: { user: { role: "admin", username: "empire" } } })).user).toEqual({});
+		expect((await jwtCallback({ token: { accountID: "account-1", tokenVersion: "3", user: { role: "admin", username: "empire" } } })).user).toEqual({});
+		expect(accountFindById).not.toHaveBeenCalled();
+	});
+
+	it("validates kitchen tokens against the kitchen record", async () => {
+		const token = { accountID: "account-1", kitchenID: "kitchen-1", tokenVersion: 4, user: { role: "kitchen", username: "empire" } };
+
+		expect((await jwtCallback({ token: { ...token, user: { ...token.user } } })).user).toEqual(token.user);
+		expect(kitchenFindById).toHaveBeenCalledWith("kitchen-1", "tokenVersion");
+
+		kitchenFindById.mockResolvedValueOnce({ tokenVersion: 5 });
+		expect((await jwtCallback({ token: { ...token, user: { ...token.user } } })).user).toEqual({});
+
+		expect((await jwtCallback({ token: { ...token, kitchenID: undefined, user: { ...token.user } } })).user).toEqual({});
+	});
+
+	it("does not revoke customer tokens", async () => {
+		const token = { user: { role: "customer", username: "table-1" } };
+
+		expect((await jwtCallback({ token })).user).toEqual(token.user);
+		expect(accountFindById).not.toHaveBeenCalled();
+		expect(kitchenFindById).not.toHaveBeenCalled();
 	});
 });
