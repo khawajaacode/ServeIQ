@@ -36,7 +36,7 @@ const NavSideBar = (props: TNavSideBar) => {
 		<div className="navSideBar">
 			<div className={classList}>
 				{navItems.map((item, key) => {
-					if (item.value === "signout" && session.status !== "authenticated") return null;
+					if (item.value === "signout" && (session.status !== "authenticated" || !session.data?.role)) return null;
 
 					const active = tab === item.value;
 					return (
