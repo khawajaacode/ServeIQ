@@ -9,6 +9,7 @@ const KitchenSchema = new mongoose.Schema<TKitchen>(
 		username: { type: String, trim: true, required: true },
 		password: { type: String, required: true },
 		restaurantID: { type: String, trim: true, lowercase: true, required: true },
+		tokenVersion: { type: Number, default: 0 },
 	},
 	{ timestamps: true }
 );
@@ -30,4 +31,5 @@ export interface TKitchen {
 	password: string;
 	restaurantID: string;
 	username: string;
+	tokenVersion: number;
 }
