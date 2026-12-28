@@ -1,3 +1,4 @@
+import { signOut } from "next-auth/react";
 import type { ChangeEvent } from "react";
 import { useState } from "react";
 
@@ -57,6 +58,7 @@ const PasswordSettings = () => {
 			}
 
 			onClear();
+			await signOut({ callbackUrl: "/" });
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : "Unable to change password");
 		} finally {
