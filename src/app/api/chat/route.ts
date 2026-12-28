@@ -4,16 +4,15 @@ import { smartGenerateText } from "#utils/ai/switcher";
 import { getRestaurantData } from "#utils/database/helper/account";
 import type { TMenu } from "#utils/database/models/menu";
 import { authOptions } from "#utils/helper/authHelper";
+import { isRateLimited } from "#utils/helper/rateLimit";
+
+export { clearRateLimits } from "#utils/helper/rateLimit";
 
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 2000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;
 const REC_PATTERN = /<<<REC:?(.*?)>>>/g;
-const rateLimits = new Map<string, { count: number; resetAt: number }>();
-// shortcut: in-memory rate limit is per-instance; on serverless/multi-instance deploys
-// back it with a shared store (Redis) keyed by the same rate key with TTL = RATE_LIMIT_WINDOW_MS.
-export const clearRateLimits = () => rateLimits.clear();
 
 const isValidMessages = (messages: unknown): messages is { role: "user" | "assistant"; content: string }[] =>
 	Array.isArray(messages) &&
@@ -30,20 +29,6 @@ const isValidMessages = (messages: unknown): messages is { role: "user" | "assis
 			mm.content.length <= MAX_MESSAGE_LENGTH
 		);
 	});
-
-const isRateLimited = (key: string, now = Date.now()) => {
-	if (rateLimits.size > 1000) {
-		for (const [k, entry] of rateLimits) if (entry.resetAt <= now) rateLimits.delete(k);
-	}
-	const entry = rateLimits.get(key);
-	if (!entry || entry.resetAt <= now) {
-		rateLimits.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-		return false;
-	}
-	if (entry.count >= RATE_LIMIT_MAX_REQUESTS) return true;
-	entry.count += 1;
-	return false;
-};
 
 const parseRecommendations = (rawText: string, menuMap: Map<string, TMenu>) => {
 	const recBlocks = Array.from(rawText.matchAll(REC_PATTERN));
@@ -97,7 +82,7 @@ export async function POST(req: Request) {
 			return Response.json({ error: "You are not authorized to chat for this restaurant.", toolResults: [] }, { status: 403 });
 		}
 
-		if (isRateLimited(getRateKey(session, sessionRestaurant))) {
+		if (isRateLimited(getRateKey(session, sessionRestaurant), RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_WINDOW_MS)) {
 			return Response.json({ error: "Too many requests. Please wait a moment.", toolResults: [] }, { status: 429 });
 		}
 
