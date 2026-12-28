@@ -15,7 +15,7 @@ export const ChatInterface = () => {
 	const session = useSession();
 	const { restaurant, loading } = useRestaurant();
 	const { setLoginOpen } = useOrder();
-	const isAuthenticated = session.status === "authenticated";
+	const isAuthenticated = session.status === "authenticated" && Boolean(session.data?.role);
 
 	const { isOpen, setIsOpen, messages, isLoading, sendMessage, toggleOpen, resetChat, messagesEndRef, chatRef } = useChat({
 		restaurantId: restaurant?.username ?? "",
