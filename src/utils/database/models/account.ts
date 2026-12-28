@@ -16,6 +16,7 @@ const AccountSchema = new mongoose.Schema<TAccount>(
 		kitchens: [{ type: mongoose.Schema.Types.ObjectId, ref: "kitchens", unique: true }],
 		tables: [{ type: mongoose.Schema.Types.ObjectId, ref: "tables", unique: true }],
 		menus: [{ type: mongoose.Schema.Types.ObjectId, ref: "menus", unique: true }],
+		tokenVersion: { type: Number, default: 0 },
 	},
 	{ timestamps: true }
 );
@@ -47,4 +48,5 @@ export type TAccount = HydratedDocument<{
 	kitchens: TKitchen[];
 	tables: TTable[];
 	menus: TMenu[];
+	tokenVersion: number;
 }>;
