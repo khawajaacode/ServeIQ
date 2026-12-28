@@ -30,7 +30,7 @@ const LoginSection = () => {
 	const router = useRouter();
 	const session = useSession();
 	const { profile: dashboard, profileLoading } = useAdmin();
-	const loggedIn = session.status === "authenticated";
+	const loggedIn = session.status === "authenticated" && Boolean(session.data?.role);
 
 	const [logoutLoading, setLogoutLoading] = useState(false);
 
