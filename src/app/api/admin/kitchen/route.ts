@@ -13,7 +13,7 @@ const parseCredentials = (body: Record<string, unknown>, required: boolean) => {
 	if (required && !username) throw { message: "Kitchen username is required", status: 400 };
 	if (required && !password) throw { message: "Kitchen password is required", status: 400 };
 	if (username !== undefined && !username) throw { message: "Kitchen username is required", status: 400 };
-	if (password !== undefined && password.length < 6) throw { message: "Kitchen password must be at least 6 characters long", status: 400 };
+	if (password !== undefined && password.length < 8) throw { message: "Kitchen password must be at least 8 characters long", status: 400 };
 	return { password, username };
 };
 
@@ -21,7 +21,7 @@ export async function GET() {
 	try {
 		const session = await requireAdminSession();
 		await connectDB();
-		return NextResponse.json(await Kitchens.find({ restaurantID: session.username }).select("-password").sort({ username: 1 }).lean());
+		return NextResponse.json(await Kitchens.find({ restaurantID: session.username }).select("-password -tokenVersion").sort({ username: 1 }).lean());
 	} catch (err) {
 		return CatchNextResponse(err);
 	}
@@ -51,8 +51,10 @@ export async function PATCH(req: Request) {
 		const kitchen = await Kitchens.findOne({ _id: body.id, restaurantID: session.username });
 		if (!kitchen) throw { message: "Kitchen login not found", status: 404 };
 		if (username && (await Kitchens.exists({ _id: { $ne: kitchen._id }, restaurantID: session.username, username }))) throw { message: "That kitchen username is already in use", status: 409 };
+		const usernameChanged = Boolean(username && username !== kitchen.username);
 		if (username) kitchen.username = username;
 		if (password) kitchen.password = password;
+		if (usernameChanged || password) kitchen.tokenVersion = (kitchen.tokenVersion ?? 0) + 1;
 		await kitchen.save();
 		return NextResponse.json({ _id: kitchen._id, restaurantID: kitchen.restaurantID, username: kitchen.username });
 	} catch (err) {
