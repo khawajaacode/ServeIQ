@@ -279,7 +279,7 @@ const StaffEditor = () => {
 						<h2>
 							Remove <span>kitchen login?</span>
 						</h2>
-						<p className="staffMuted">Delete {kitchenDeleting.username}? Anyone signed in with it keeps access until their session expires.</p>
+						<p className="staffMuted">Delete {kitchenDeleting.username}? Anyone signed in with it will be signed out.</p>
 						<div className="staffModalActions">
 							<Button disabled={kitchenLoading} label="Cancel" onClick={() => setKitchenDeleting(undefined)} type="secondary" />
 							<Button disabled={kitchenLoading} label="Delete" loading={kitchenLoading} onClick={removeKitchen} type="secondaryDanger" />
